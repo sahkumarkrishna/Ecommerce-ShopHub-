@@ -7,7 +7,7 @@ A full-stack e-commerce application with frontend, backend and Databse.
 - **Frontend:** React + Vite
 - **Backend:** Node.js + Express
 - **DataBase:** MYsql
-- 
+  
 ## Getting Started
 
 ### Frontend
