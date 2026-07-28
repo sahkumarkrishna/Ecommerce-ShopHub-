@@ -1,12 +1,13 @@
 # Ecommerce-ShopHub-
 
-A full-stack e-commerce application with frontend and backend.
+A full-stack e-commerce application with frontend, backend and Databse.
 
 ## Tech Stack
 
 - **Frontend:** React + Vite
 - **Backend:** Node.js + Express
-
+- **DataBase:** MYsql
+  
 ## Getting Started
 
 ### Frontend
@@ -22,7 +23,7 @@ npm run dev
 ```bash
 cd backend
 npm install
-npm run start
+npm run dev
 ```
 
 ## Environment Variables
