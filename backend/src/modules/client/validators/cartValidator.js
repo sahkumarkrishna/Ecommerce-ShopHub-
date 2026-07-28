@@ -1,7 +1,7 @@
 const { body } = require('express-validator');
 
 exports.addToCartValidation = [
-  body('productId').isMongoId().withMessage('Valid product ID required'),
+  body('productId').isInt({ min: 1 }).withMessage('Valid product ID required'),
   body('quantity').optional().isInt({ min: 1 }).withMessage('Quantity must be at least 1'),
 ];
 
@@ -10,5 +10,5 @@ exports.updateCartItemValidation = [
 ];
 
 exports.addToWishlistValidation = [
-  body('productId').isMongoId().withMessage('Valid product ID required'),
+  body('productId').isInt({ min: 1 }).withMessage('Valid product ID required'),
 ];

@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "react-router-dom"
-import { FiUser, FiMail, FiLock, FiPhone, FiEye, FiEyeOff, FiChevronRight, FiBriefcase, FiHash, FiShoppingCart, FiTruck, FiCheck } from "react-icons/fi"
+import { FiUser, FiMail, FiLock, FiPhone, FiEye, FiEyeOff, FiBriefcase, FiHash, FiShoppingCart, FiTruck, FiCheck } from "react-icons/fi"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -137,7 +137,7 @@ export default function Register() {
         ...(role === "field_sales_officer" && { employeeId, skills, preferredArea }),
       })
       toast("Account created successfully!", "success")
-      navigate(`/${role || "customer"}/dashboard`)
+      navigate(role === "customer" ? "/" : `/${role || "customer"}/dashboard`)
     } catch (err: unknown) {
       const apiErr = err as { message?: string }
       const msg = apiErr.message || "Registration failed. Please try again."
@@ -338,13 +338,6 @@ export default function Register() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-gray-100">
-      <div className="bg-white/80 backdrop-blur-sm border-b border-gray-100">
-        <div className="mx-auto flex max-w-7xl items-center gap-2 px-4 py-3 text-xs text-gray-500">
-          <Link to="/login" className="hover:text-[#2874F0] transition-colors">Home</Link>
-          <FiChevronRight className="size-3" />
-          <span className="font-medium text-gray-800">Register</span>
-        </div>
-      </div>
 
       <div className="mx-auto mt-8 max-w-5xl px-4 sm:mt-12">
         <Card className="overflow-hidden border-0 shadow-2xl shadow-gray-200/60">

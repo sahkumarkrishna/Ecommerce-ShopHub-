@@ -235,6 +235,14 @@ exports.listReturns = asyncHandler(async (req, res, next) => {
   const query = {};
   if (req.user.role === 'client') {
     query.client_id = req.user.id;
+  } else if (req.user.role === 'field_sales_officer') {
+    const [fsoCustomers] = await Customer.pool.query(
+      'SELECT id FROM customers WHERE fieldSalesOfficer_id = ?', [req.user.id]
+    );
+    if (!fsoCustomers.length) {
+      return res.status(200).json({ success: true, count: 0, total: 0, totalPages: 1, currentPage: 1, data: [] });
+    }
+    query.customer_id = { $in: fsoCustomers.map(c => c.id) };
   }
   if (status) query.status = status;
   if (type) query.type = type;
@@ -297,6 +305,13 @@ exports.listReturns = asyncHandler(async (req, res, next) => {
 exports.getReturn = asyncHandler(async (req, res, next) => {
   const query = { id: parseInt(req.params.id, 10) };
   if (req.user.role === 'client') query.client_id = req.user.id;
+  else if (req.user.role === 'field_sales_officer') {
+    const [fsoCustomers] = await Customer.pool.query(
+      'SELECT id FROM customers WHERE fieldSalesOfficer_id = ?', [req.user.id]
+    );
+    if (!fsoCustomers.length) return next(new ErrorResponse('Return request not found', 404));
+    query.customer_id = { $in: fsoCustomers.map(c => c.id) };
+  }
 
   const ret = await ReturnRequest.findOne(query);
   if (!ret) return next(new ErrorResponse('Return request not found', 404));
@@ -312,6 +327,12 @@ exports.getReturn = asyncHandler(async (req, res, next) => {
 exports.approveReturn = asyncHandler(async (req, res, next) => {
   const query = { id: parseInt(req.params.id, 10), status: 'pending' };
   if (req.user.role === 'client') query.client_id = req.user.id;
+  else if (req.user.role === 'field_sales_officer') {
+    const [fsoCustomers] = await Customer.pool.query(
+      'SELECT id FROM customers WHERE fieldSalesOfficer_id = ?', [req.user.id]
+    );
+    query.customer_id = { $in: fsoCustomers.map(c => c.id) };
+  }
 
   const ret = await ReturnRequest.findOne(query);
   if (!ret) return next(new ErrorResponse('Pending return request not found', 404));
@@ -342,6 +363,12 @@ exports.approveReturn = asyncHandler(async (req, res, next) => {
 exports.rejectReturn = asyncHandler(async (req, res, next) => {
   const query = { id: parseInt(req.params.id, 10), status: 'pending' };
   if (req.user.role === 'client') query.client_id = req.user.id;
+  else if (req.user.role === 'field_sales_officer') {
+    const [fsoCustomers] = await Customer.pool.query(
+      'SELECT id FROM customers WHERE fieldSalesOfficer_id = ?', [req.user.id]
+    );
+    query.customer_id = { $in: fsoCustomers.map(c => c.id) };
+  }
 
   const ret = await ReturnRequest.findOne(query);
   if (!ret) return next(new ErrorResponse('Pending return request not found', 404));
@@ -375,6 +402,12 @@ exports.rejectReturn = asyncHandler(async (req, res, next) => {
 exports.receiveReturn = asyncHandler(async (req, res, next) => {
   const query = { id: parseInt(req.params.id, 10), status: { $in: ['approved', 'return_shipped'] } };
   if (req.user.role === 'client') query.client_id = req.user.id;
+  else if (req.user.role === 'field_sales_officer') {
+    const [fsoCustomers] = await Customer.pool.query(
+      'SELECT id FROM customers WHERE fieldSalesOfficer_id = ?', [req.user.id]
+    );
+    query.customer_id = { $in: fsoCustomers.map(c => c.id) };
+  }
 
   const ret = await ReturnRequest.findOne(query);
   if (!ret) return next(new ErrorResponse('Return request not found or not in receivable status', 404));
@@ -430,7 +463,7 @@ exports.processRefund = asyncHandler(async (req, res, next) => {
       orderUpdate.status = 'refunded';
       orderUpdate.paymentStatus = 'refunded';
     } else {
-      orderUpdate.paymentStatus = 'partially_refunded';
+      orderUpdate.paymentStatus = 'partial';
     }
     await Order.update(order.id, orderUpdate);
   }
@@ -462,6 +495,12 @@ exports.processRefund = asyncHandler(async (req, res, next) => {
 exports.completeReturn = asyncHandler(async (req, res, next) => {
   const query = { id: parseInt(req.params.id, 10), status: 'refund_processed' };
   if (req.user.role === 'client') query.client_id = req.user.id;
+  else if (req.user.role === 'field_sales_officer') {
+    const [fsoCustomers] = await Customer.pool.query(
+      'SELECT id FROM customers WHERE fieldSalesOfficer_id = ?', [req.user.id]
+    );
+    query.customer_id = { $in: fsoCustomers.map(c => c.id) };
+  }
 
   const ret = await ReturnRequest.findOne(query);
   if (!ret) return next(new ErrorResponse('Return request not found or not yet refunded', 404));

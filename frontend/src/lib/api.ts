@@ -97,8 +97,16 @@ class ApiClient {
   async deleteAdminUser(id: number) { return this.delete(`/admin/users/${id}`) }
   async getAdminProducts(params?: string) { return this.get(`/admin/products${params ? "?" + params : ""}`) }
   async updateProductStatus(id: number, data: { status: string; reason?: string }) { return this.put(`/admin/products/${id}/status`, data) }
+  async approveProduct(id: number) { return this.put(`/admin/products/${id}/approve`) }
+  async rejectProduct(id: number, data: { reason: string }) { return this.put(`/admin/products/${id}/reject`, data) }
+  async pendingProduct(id: number) { return this.put(`/admin/products/${id}/pending`) }
   async getAdminOrders(params?: string) { return this.get(`/admin/orders${params ? "?" + params : ""}`) }
+  async getAdminOrderStats() { return this.get("/admin/orders/stats") }
+  async createAdminOrder(data: Record<string, unknown>) { return this.post("/admin/orders", data) }
+  async cancelAdminOrder(id: number, data?: { reason?: string }) { return this.put(`/admin/orders/${id}/cancel`, data) }
+  async updateOrderPaymentStatus(id: number, paymentStatus: string) { return this.put(`/admin/orders/${id}/payment-status`, { paymentStatus }) }
   async getAdminPayments(params?: string) { return this.get(`/admin/payments${params ? "?" + params : ""}`) }
+  async refundAdminPayment(id: number, data: { amount: number; reason?: string; method?: string }) { return this.put(`/admin/payments/${id}/refund`, data) }
   async getAdminCommissionStats() { return this.get("/admin/commissions/stats") }
   async getAdminCommissions(params?: string) { return this.get(`/admin/commissions${params ? "?" + params : ""}`) }
   async getAdminCommission(id: number) { return this.get(`/admin/commissions/${id}`) }
@@ -171,36 +179,50 @@ class ApiClient {
   // ======================== CLIENT - PAYMENTS ========================
   async getMyPayments(params?: string) { return this.get(`/payments/my${params ? "?" + params : ""}`) }
 
+  // ======================== CLIENT - PAYMENT DATA ========================
+  async getPaymentData(params?: string) { return this.get(`/payment-data${params ? "?" + params : ""}`) }
+  async getPaymentDataById(id: number) { return this.get(`/payment-data/${id}`) }
+  async createPaymentData(data: Record<string, unknown>) { return this.post("/payment-data", data) }
+  async updatePaymentData(id: number, data: Record<string, unknown>) { return this.put(`/payment-data/${id}`, data) }
+  async deletePaymentData(id: number) { return this.delete(`/payment-data/${id}`) }
+  async getPaymentDataStats() { return this.get("/payment-data/stats") }
+
+  // ======================== CLIENT - ORDERS DATA ========================
+  async getOrdersData(params?: string) { return this.get(`/orders-data${params ? "?" + params : ""}`) }
+  async getOrdersDataById(id: number) { return this.get(`/orders-data/${id}`) }
+  async createOrdersData(data: Record<string, unknown>) { return this.post("/orders-data", data) }
+  async updateOrdersData(id: number, data: Record<string, unknown>) { return this.put(`/orders-data/${id}`, data) }
+  async deleteOrdersData(id: number) { return this.delete(`/orders-data/${id}`) }
+  async getOrdersDataStats() { return this.get("/orders-data/stats") }
+
   // ======================== FSO ========================
   async getFsoProfile() { return this.get("/fso/profile") }
   async updateFsoProfile(data: Record<string, unknown>) { return this.put("/fso/profile", data) }
-  async getFsoOrders(params?: string) { return this.get(`/fso/orders/my-orders${params ? "?" + params : ""}`) }
-  async createFsoOrder(data: Record<string, unknown>) { return this.post("/fso/orders", data) }
+  async getFsoDashboard() { return this.get("/fso/dashboard") }
+  async getFsoOrders(params?: string) { return this.get(`/fso/orders${params ? "?" + params : ""}`) }
   async updateFsoOrderStatus(id: number, data: { status: string; notes?: string }) { return this.put(`/fso/orders/${id}/status`, data) }
-  async getFsoCustomers(params?: string) { return this.get(`/fso/customers/my-customers${params ? "?" + params : ""}`) }
-  async createFsoCustomer(data: Record<string, unknown>) { return this.post("/fso/customers", data) }
+  async getFsoCustomers(params?: string) { return this.get(`/fso/customers${params ? "?" + params : ""}`) }
   async getFsoCustomer(id: number) { return this.get(`/fso/customers/${id}`) }
+  async getFsoSellers(params?: string) { return this.get(`/fso/sellers${params ? "?" + params : ""}`) }
   async getFsoProducts(params?: string) { return this.get(`/fso/products${params ? "?" + params : ""}`) }
-  async getFsoProduct(id: number) { return this.get(`/fso/products/${id}`) }
-  async searchFsoProducts(params?: string) { return this.get(`/fso/products/search${params ? "?" + params : ""}`) }
-  async getFsoCart() { return this.get("/fso/cart") }
-  async addFsoCartItem(data: { productId: number; quantity?: number }) { return this.post("/fso/cart", data) }
-  async updateFsoCartItem(itemId: number, data: { quantity: number }) { return this.put(`/fso/cart/${itemId}`, data) }
-  async removeFsoCartItem(itemId: number) { return this.delete(`/fso/cart/${itemId}`) }
-  async clearFsoCart() { return this.delete("/fso/cart") }
-  async getFsoVisitStats() { return this.get("/fso/visits/stats") }
-  async getFsoVisits(params?: string) { return this.get(`/fso/visits${params ? "?" + params : ""}`) }
-  async getFsoVisit(id: number) { return this.get(`/fso/visits/${id}`) }
-  async createFsoVisit(data: Record<string, unknown>) { return this.post("/fso/visits", data) }
-  async updateFsoVisit(id: number, data: Record<string, unknown>) { return this.put(`/fso/visits/${id}`, data) }
-  async deleteFsoVisit(id: number) { return this.delete(`/fso/visits/${id}`) }
-  async getFsoCommissions() { return this.get("/fso/commissions/dashboard") }
-  async getFsoCommissionHistory(params?: string) { return this.get(`/fso/commissions/history${params ? "?" + params : ""}`) }
-  async getFsoPerformance() { return this.get("/fso/commissions/performance") }
+  async getFsoCommissions(params?: string) { return this.get(`/fso/commissions${params ? "?" + params : ""}`) }
+  async getFsoCommissionStats() { return this.get("/fso/commissions/stats") }
+  async getFsoTracking(params?: string) { return this.get(`/fso/tracking${params ? "?" + params : ""}`) }
+  async getFsoReturns(params?: string) { return this.get(`/fso/returns${params ? "?" + params : ""}`) }
+  async getFsoExchanges(params?: string) { return this.get(`/fso/exchanges${params ? "?" + params : ""}`) }
+  async getFsoRefunds(params?: string) { return this.get(`/fso/refunds${params ? "?" + params : ""}`) }
+  async getFsoReturnsStats() { return this.get("/fso/returns-stats") }
 
   // ======================== CUSTOMER ========================
   async getCustomerProfile() { return this.get("/customer/profile") }
   async updateCustomerProfile(data: Record<string, unknown>) { return this.put("/customer/profile", data) }
+  async changeCustomerPassword(data: { currentPassword: string; newPassword: string }) { return this.put("/customer/change-password", data) }
+  async addSavedPaymentMethod(data: Record<string, unknown>) { return this.post("/customer/payment-methods", data) }
+  async deleteSavedPaymentMethod(methodId: string) { return this.delete(`/customer/payment-methods/${methodId}`) }
+  async setDefaultPaymentMethod(methodId: string) { return this.put(`/customer/payment-methods/${methodId}/default`) }
+  async setDefaultShippingAddress(addressId: number) { return this.put(`/customer/default-shipping-address/${addressId}`) }
+  async getCustomerDashboardStats() { return this.get("/customer/dashboard-stats") }
+  async getCustomerReport() { return this.get("/customer/report") }
   async getMyOrders(params?: string) { return this.get(`/customer/orders${params ? "?" + params : ""}`) }
   async getMyOrder(id: number) { return this.get(`/customer/orders/${id}`) }
   async createMyOrder(data: Record<string, unknown>) { return this.post("/customer/orders", data) }
@@ -311,6 +333,12 @@ class ApiClient {
   async reopenChat(chatId: number) { return this.put(`/chats/${chatId}/reopen`) }
   async searchChatMessages(chatId: number, q: string) { return this.get(`/chats/${chatId}/search?q=${encodeURIComponent(q)}`) }
 
+  async createSupportTicket(data: Record<string, unknown>) { return this.post("/support/tickets", data) }
+  async getMyTickets(params?: string) { return this.get(`/support/tickets/my${params ? "?" + params : ""}`) }
+  async getSupportTicket(id: number) { return this.get(`/support/tickets/${id}`) }
+  async addTicketMessage(id: number, data: { content: string; attachments?: unknown[] }) { return this.post(`/support/tickets/${id}/messages`, data) }
+  async closeSupportTicket(id: number, data?: Record<string, unknown>) { return this.put(`/support/tickets/${id}/close`, data) }
+
   // ======================== CATEGORIES ========================
   async getCategoryTree() { return this.get("/categories/tree") }
   async getCategories(params?: string) { return this.get(`/categories${params ? "?" + params : ""}`) }
@@ -321,8 +349,55 @@ class ApiClient {
   // ======================== PUBLIC (no auth) ========================
   async getPublicProducts(params?: string) { return this.get(`/public/products${params ? "?" + params : ""}`) }
   async getPublicProduct(id: number) { return this.get(`/public/products/${id}`) }
+  async checkPincodeDelivery(pincode: string) { return this.get(`/check-delivery/${encodeURIComponent(pincode)}`) }
   async getPublicCategories() { return this.get("/public/categories") }
   async searchPublicProducts(q: string, params?: string) { return this.get(`/public/products/search?q=${encodeURIComponent(q)}${params ? "&" + params : ""}`) }
+
+  // ======================== SELLERS ========================
+  async getSellers(params?: string) { return this.get(`/sellers${params ? "?" + params : ""}`) }
+  async getSeller(id: number) { return this.get(`/sellers/${id}`) }
+  async createSeller(data: Record<string, unknown>) { return this.post("/sellers", data) }
+  async updateSeller(id: number, data: Record<string, unknown>) { return this.put(`/sellers/${id}`, data) }
+  async deleteSeller(id: number) { return this.delete(`/sellers/${id}`) }
+  async verifySeller(id: number) { return this.put(`/sellers/${id}/verify`) }
+  async approveSellerProfile(id: number) { return this.put(`/sellers/${id}/approve-profile`) }
+  async rejectSellerProfile(id: number, data?: { reason?: string }) { return this.put(`/sellers/${id}/reject-profile`, data) }
+  async getSellerStats() { return this.get("/sellers/stats") }
+  async getAdminSellers(params?: string) { return this.get(`/admin/sellers${params ? "?" + params : ""}`) }
+  async getAdminSellerStats() { return this.get("/admin/sellers/stats") }
+  async approveAdminSellerProfile(id: number) { return this.put(`/admin/sellers/${id}/approve-profile`) }
+  async rejectAdminSellerProfile(id: number, data?: { reason?: string }) { return this.put(`/admin/sellers/${id}/reject-profile`, data) }
+  async pendingAdminSellerProfile(id: number) { return this.put(`/admin/sellers/${id}/pending-profile`) }
+
+  // ======================== REFUNDS ========================
+  async getRefunds(params?: string) { return this.get(`/refunds${params ? "?" + params : ""}`) }
+  async getRefund(id: number) { return this.get(`/refunds/${id}`) }
+  async createRefund(data: Record<string, unknown>) { return this.post("/refunds", data) }
+  async updateRefund(id: number, data: Record<string, unknown>) { return this.put(`/refunds/${id}`, data) }
+  async deleteRefund(id: number) { return this.delete(`/refunds/${id}`) }
+  async processRefundById(id: number, data?: Record<string, unknown>) { return this.put(`/refunds/${id}/process`, data) }
+  async cancelRefundById(id: number) { return this.put(`/refunds/${id}/cancel`) }
+  async getRefundStats() { return this.get("/refunds/stats") }
+
+  // ======================== RETURN POLICIES ========================
+  async getReturnPolicies(params?: string) { return this.get(`/return-policies${params ? "?" + params : ""}`) }
+  async getReturnPolicy(id: number) { return this.get(`/return-policies/${id}`) }
+  async getReturnPolicyByProduct(productId: number) { return this.get(`/return-policies/product/${productId}`) }
+  async createReturnPolicy(data: Record<string, unknown>) { return this.post("/return-policies", data) }
+  async updateReturnPolicy(id: number, data: Record<string, unknown>) { return this.put(`/return-policies/${id}`, data) }
+  async deleteReturnPolicy(id: number) { return this.delete(`/return-policies/${id}`) }
+
+  // ======================== EXCHANGES ========================
+  async getExchanges(params?: string) { return this.get(`/exchanges${params ? "?" + params : ""}`) }
+  async getExchange(id: number) { return this.get(`/exchanges/${id}`) }
+  async createExchange(data: Record<string, unknown>) { return this.post("/exchanges", data) }
+  async updateExchange(id: number, data: Record<string, unknown>) { return this.put(`/exchanges/${id}`, data) }
+  async deleteExchange(id: number) { return this.delete(`/exchanges/${id}`) }
+  async approveExchange(id: number) { return this.put(`/exchanges/${id}/approve`) }
+  async shipExchange(id: number) { return this.put(`/exchanges/${id}/ship`) }
+  async deliverExchange(id: number) { return this.put(`/exchanges/${id}/deliver`) }
+  async cancelExchange(id: number) { return this.put(`/exchanges/${id}/cancel`) }
+  async getExchangeStats() { return this.get("/exchanges/stats") }
 
   // ======================== UPLOADS ========================
   async uploadAvatar(file: File) {
@@ -336,6 +411,23 @@ class ApiClient {
       credentials: "include",
     })
     return res.json()
+  }
+
+  async uploadProductImages(productId: number, files: File[]) {
+    const formData = new FormData()
+    files.forEach((f) => formData.append("images", f))
+    const token = this.getToken()
+    const res = await fetch(`${this.baseUrl}/upload/products/${productId}`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+      credentials: "include",
+    })
+    return res.json()
+  }
+
+  async deleteProductImage(productId: number, imageIndex: number) {
+    return this.delete(`/upload/products/${productId}/${imageIndex}`)
   }
 }
 

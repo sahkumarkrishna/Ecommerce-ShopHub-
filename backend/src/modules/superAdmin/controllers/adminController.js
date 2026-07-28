@@ -146,7 +146,7 @@ exports.deleteUser = asyncHandler(async (req, res, next) => {
 });
 
 exports.getProducts = asyncHandler(async (req, res, next) => {
-  const { page = 1, limit = 20, search, status, category, sort = '-createdAt' } = req.query;
+  const { page = 1, limit = 20, search, status, approval_status, category, sort = '-createdAt' } = req.query;
 
   const pool = getPool();
   const pageNum = parseInt(page, 10);
@@ -158,6 +158,7 @@ exports.getProducts = asyncHandler(async (req, res, next) => {
   const params = [];
   if (search) { where += ' AND (p.name LIKE ? OR p.description LIKE ?)'; params.push(`%${search}%`, `%${search}%`); }
   if (status) { where += ' AND p.status = ?'; params.push(status); }
+  if (approval_status) { where += ' AND p.approval_status = ?'; params.push(approval_status); }
   if (category) { where += ' AND p.category = ?'; params.push(category); }
 
   const [[{ total }]] = await pool.query(`SELECT COUNT(*) as total FROM products p WHERE ${where}`, [...params]);
@@ -206,6 +207,116 @@ exports.updateProductStatus = asyncHandler(async (req, res, next) => {
   res.status(200).json({ success: true, data: product });
 });
 
+exports.approveProduct = asyncHandler(async (req, res, next) => {
+  const product = await Product.findById(req.params.id);
+  if (!product) return next(new ErrorResponse('Product not found', 404));
+
+  if (product.approval_status === 'approved') {
+    return next(new ErrorResponse('Product is already approved', 400));
+  }
+
+  const updated = await Product.update(req.params.id, {
+    approval_status: 'approved',
+    status: 'active',
+    approved_by: req.user.id,
+    approved_at: new Date(),
+    approval_note: null,
+  });
+
+  await Notification.create({
+    recipient_id: product.owner_id,
+    sender_id: req.user.id,
+    type: 'product_approved',
+    title: 'Product Approved',
+    message: `Your product "${product.name}" has been approved and is now live on the store.`,
+    data: { productId: product.id },
+  });
+
+  res.status(200).json({ success: true, data: updated });
+});
+
+exports.rejectProduct = asyncHandler(async (req, res, next) => {
+  const product = await Product.findById(req.params.id);
+  if (!product) return next(new ErrorResponse('Product not found', 404));
+
+  if (product.approval_status === 'rejected') {
+    return next(new ErrorResponse('Product is already rejected', 400));
+  }
+
+  const note = req.body.reason || 'No reason provided';
+  const updated = await Product.update(req.params.id, {
+    approval_status: 'rejected',
+    approval_note: note,
+    approved_by: req.user.id,
+    approved_at: new Date(),
+  });
+
+  await Notification.create({
+    recipient_id: product.owner_id,
+    sender_id: req.user.id,
+    type: 'product_rejected',
+    title: 'Product Rejected',
+    message: `Your product "${product.name}" has been rejected. Reason: ${note}`,
+    data: { productId: product.id },
+  });
+
+  res.status(200).json({ success: true, data: updated });
+});
+
+exports.pendingProduct = asyncHandler(async (req, res, next) => {
+  const product = await Product.findById(req.params.id);
+  if (!product) return next(new ErrorResponse('Product not found', 404));
+
+  if (product.approval_status === 'pending') {
+    return res.status(200).json({ success: true, data: product });
+  }
+
+  const updated = await Product.update(req.params.id, {
+    approval_status: 'pending',
+    approval_note: null,
+    approved_by: req.user.id,
+    approved_at: new Date(),
+  });
+
+  await Notification.create({
+    recipient_id: product.owner_id,
+    sender_id: req.user.id,
+    type: 'system',
+    title: 'Product Set to Pending',
+    message: `Your product "${product.name}" has been set back to pending review.`,
+    data: { productId: product.id },
+  });
+
+  res.status(200).json({ success: true, data: updated });
+});
+
+exports.getOrderStats = asyncHandler(async (req, res, next) => {
+  const pool = getPool();
+  const [[stats]] = await pool.query(`
+    SELECT
+      COUNT(*) AS total,
+      COALESCE(SUM(total), 0) AS totalRevenue,
+      COALESCE(SUM(CASE WHEN paymentStatus = 'paid' THEN total ELSE 0 END), 0) AS paidRevenue,
+      COUNT(CASE WHEN status = 'pending' THEN 1 END) AS pending,
+      COUNT(CASE WHEN status = 'confirmed' THEN 1 END) AS confirmed,
+      COUNT(CASE WHEN status = 'processing' THEN 1 END) AS processing,
+      COUNT(CASE WHEN status = 'packed' THEN 1 END) AS packed,
+      COUNT(CASE WHEN status = 'shipped' THEN 1 END) AS shipped,
+      COUNT(CASE WHEN status = 'out_for_delivery' THEN 1 END) AS outForDelivery,
+      COUNT(CASE WHEN status = 'delivered' THEN 1 END) AS delivered,
+      COUNT(CASE WHEN status = 'completed' THEN 1 END) AS completed,
+      COUNT(CASE WHEN status = 'cancelled' THEN 1 END) AS cancelled,
+      COUNT(CASE WHEN status = 'returned' THEN 1 END) AS returned,
+      COUNT(CASE WHEN status = 'refunded' THEN 1 END) AS refunded,
+      COUNT(CASE WHEN paymentStatus = 'paid' THEN 1 END) AS paid,
+      COUNT(CASE WHEN paymentStatus = 'pending' THEN 1 END) AS paymentPending,
+      COUNT(CASE WHEN paymentStatus = 'partial' THEN 1 END) AS paymentPartial,
+      COUNT(CASE WHEN paymentStatus = 'failed' THEN 1 END) AS paymentFailed
+    FROM orders
+  `);
+  res.status(200).json({ success: true, data: stats });
+});
+
 exports.getOrders = asyncHandler(async (req, res, next) => {
   const { page = 1, limit = 20, status, paymentStatus, search, sort = '-createdAt' } = req.query;
 
@@ -219,9 +330,9 @@ exports.getOrders = asyncHandler(async (req, res, next) => {
   const params = [];
   if (status) { where += ' AND o.status = ?'; params.push(status); }
   if (paymentStatus) { where += ' AND o.paymentStatus = ?'; params.push(paymentStatus); }
-  if (search) { where += ' AND o.orderNumber LIKE ?'; params.push(`%${search}%`); }
+  if (search) { where += ' AND (o.orderNumber LIKE ? OR c.name LIKE ? OR c.email LIKE ? OR o.customer_id = ?)'; const sVal = `%${search}%`; const nVal = parseInt(search, 10) || 0; params.push(sVal, sVal, sVal, nVal); }
 
-  const [[{ total }]] = await pool.query(`SELECT COUNT(*) as total FROM orders o WHERE ${where}`, [...params]);
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) as total FROM orders o LEFT JOIN customers c ON o.customer_id = c.id WHERE ${where}`, [...params]);
 
   params.push(limitNum, offset);
   const [orders] = await pool.query(
@@ -242,10 +353,10 @@ exports.getOrders = asyncHandler(async (req, res, next) => {
       'client_name', 'client_email', 'client_company',
       'fso_name', 'fso_email', 'fso_employeeId'),
     customer: o.customer_name != null
-      ? { name: o.customer_name, phone: o.customer_phone, email: o.customer_email, companyName: o.customer_companyName }
+      ? { id: o.customer_id, name: o.customer_name, phone: o.customer_phone, email: o.customer_email, companyName: o.customer_companyName }
       : null,
     client: o.client_name != null
-      ? { name: o.client_name, email: o.client_email, company: o.client_company }
+      ? { id: o.client_id, name: o.client_name, email: o.client_email, company: o.client_company }
       : null,
     fieldSalesOfficer: o.fso_name != null
       ? { name: o.fso_name, email: o.fso_email, employeeId: o.fso_employeeId }
@@ -259,7 +370,7 @@ exports.getOrders = asyncHandler(async (req, res, next) => {
 });
 
 exports.getPayments = asyncHandler(async (req, res, next) => {
-  const { page = 1, limit = 20, status, method, sort = '-createdAt' } = req.query;
+  const { page = 1, limit = 20, status, method, search, sort = '-createdAt' } = req.query;
 
   const pool = getPool();
   const pageNum = parseInt(page, 10);
@@ -271,29 +382,55 @@ exports.getPayments = asyncHandler(async (req, res, next) => {
   const params = [];
   if (status) { where += ' AND p.status = ?'; params.push(status); }
   if (method) { where += ' AND p.method = ?'; params.push(method); }
+  if (search) { where += ' AND (u.name LIKE ? OR u.email LIKE ? OR o.orderNumber LIKE ? OR p.method LIKE ? OR cl.name LIKE ? OR cl.email LIKE ? OR cl2.name LIKE ? OR cl2.email LIKE ?)'; params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`); }
 
-  const [[{ total }]] = await pool.query(`SELECT COUNT(*) as total FROM payments p WHERE ${where}`, [...params]);
+  const [[{ total }]] = await pool.query(`SELECT COUNT(DISTINCT p.id) as total FROM payments p LEFT JOIN orders o ON p.order_id = o.id LEFT JOIN users u ON p.user_id = u.id LEFT JOIN customers cu ON o.customer_id = cu.id LEFT JOIN users cl ON p.client_id = cl.id LEFT JOIN users cl2 ON cu.client_id = cl2.id WHERE ${where}`, [...params]);
 
   params.push(limitNum, offset);
   const [payments] = await pool.query(
     `SELECT p.*,
-      o.orderNumber AS order_orderNumber, o.total AS order_total,
+      o.orderNumber AS order_orderNumber, o.total AS order_total, o.paymentStatus AS order_paymentStatus, o.status AS order_status,
       u.name AS user_name, u.email AS user_email,
-      cl.name AS client_name, cl.email AS client_email, cl.company_name AS client_company
+      cu.name AS customer_name, cu.phone AS customer_phone, cu.email AS customer_email,
+      COALESCE(cl.name, cl2.name) AS client_name,
+      COALESCE(cl.email, cl2.email) AS client_email,
+      COALESCE(cl.company_name, cl2.company_name) AS client_company,
+      COALESCE(p.client_id, cu.client_id, 0) AS resolved_client_id
      FROM payments p
      LEFT JOIN orders o ON p.order_id = o.id
      LEFT JOIN users u ON p.user_id = u.id
+     LEFT JOIN customers cu ON o.customer_id = cu.id
      LEFT JOIN users cl ON p.client_id = cl.id
+     LEFT JOIN users cl2 ON cu.client_id = cl2.id
      WHERE ${where} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
     params
   );
 
+  const paymentIds = payments.map(p => p.id);
+  let orderItemsMap = {};
+  if (paymentIds.length > 0) {
+    const [items] = await pool.query(
+      `SELECT oi.order_id, oi.product_id, oi.name AS product_name, oi.quantity, oi.price
+       FROM order_items oi
+       INNER JOIN payments p ON oi.order_id = p.order_id
+       WHERE p.id IN (${paymentIds.map(() => '?').join(',')})`,
+      paymentIds
+    );
+    for (const item of items) {
+      if (!orderItemsMap[item.order_id]) orderItemsMap[item.order_id] = [];
+      orderItemsMap[item.order_id].push({ product_id: item.product_id, product_name: item.product_name, quantity: item.quantity, price: item.price });
+    }
+  }
+
   const data = payments.map((pay) => ({
-    ...cleanRow(pay, 'order_orderNumber', 'order_total', 'user_name', 'user_email',
-      'client_name', 'client_email', 'client_company'),
-    order: pay.order_orderNumber != null ? { orderNumber: pay.order_orderNumber, total: pay.order_total } : null,
+    ...cleanRow(pay, 'order_orderNumber', 'order_total', 'order_paymentStatus', 'order_status', 'user_name', 'user_email', 'customer_name', 'customer_phone', 'customer_email',
+      'client_name', 'client_email', 'client_company', 'resolved_client_id'),
+    order: pay.order_orderNumber != null ? { orderNumber: pay.order_orderNumber, total: pay.order_total, paymentStatus: pay.order_paymentStatus, status: pay.order_status } : null,
     user: pay.user_name != null ? { name: pay.user_name, email: pay.user_email } : null,
-    client: pay.client_name != null ? { name: pay.client_name, email: pay.client_email, company: pay.client_company } : null,
+    customer: pay.customer_name != null ? { name: pay.customer_name, phone: pay.customer_phone, email: pay.customer_email } : null,
+    owner: pay.client_name != null ? { name: pay.client_name, email: pay.client_email, company: pay.client_company } : null,
+    owner_id: pay.resolved_client_id || pay.client_id || 0,
+    orderItems: orderItemsMap[pay.order_id] || [],
   }));
 
   res.status(200).json({
@@ -313,6 +450,8 @@ exports.getDashboard = asyncHandler(async (req, res, next) => {
     [totalOrdersRow], [totalRevenueRow], [monthlyOrdersRow], [monthlyRevenueRow],
     [lastMonthOrdersRow], [lastMonthRevenueRow], [recentOrdersRows],
     [pendingCommissionsRow], [ordersByStatusRows], [usersByRoleRows],
+    [codPaymentsRow], [cardPaymentsRow],
+    [totalPaymentsRow], [cancelledTotalRow], [totalCODAllRow], [totalCardAllRow],
   ] = await Promise.all([
     pool.query('SELECT COUNT(*) as count FROM users'),
     pool.query("SELECT COUNT(*) as count FROM users WHERE role = 'client'"),
@@ -336,6 +475,12 @@ exports.getDashboard = asyncHandler(async (req, res, next) => {
     pool.query("SELECT COUNT(*) as count FROM commissions WHERE status = 'pending'"),
     pool.query('SELECT status, COUNT(*) as count FROM orders GROUP BY status'),
     pool.query('SELECT role, COUNT(*) as count FROM users GROUP BY role'),
+    pool.query("SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total FROM payments WHERE method = 'cash_on_delivery' AND status = 'pending'"),
+    pool.query("SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total FROM payments WHERE method = 'card' AND status = 'completed'"),
+    pool.query("SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total FROM payments WHERE status = 'completed'"),
+    pool.query("SELECT COALESCE(SUM(o.total), 0) as total FROM orders o WHERE o.status = 'cancelled'"),
+    pool.query("SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total FROM payments WHERE method = 'cash_on_delivery'"),
+    pool.query("SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total FROM payments WHERE method = 'card'"),
   ]);
 
   const recentOrders = recentOrdersRows.map((o) => ({
@@ -355,6 +500,12 @@ exports.getDashboard = asyncHandler(async (req, res, next) => {
         totalOrders: totalOrdersRow[0].count,
         totalRevenue: totalRevenueRow[0].total,
         pendingCommissions: pendingCommissionsRow[0].count,
+        codPayments: { count: codPaymentsRow[0].count, total: codPaymentsRow[0].total },
+        cardPayments: { count: cardPaymentsRow[0].count, total: cardPaymentsRow[0].total },
+        totalPayments: { count: totalPaymentsRow[0].count, total: totalPaymentsRow[0].total },
+        cancelledTotal: cancelledTotalRow[0].total,
+        totalCODAll: { count: totalCODAllRow[0].count, total: totalCODAllRow[0].total },
+        totalCardAll: { count: totalCardAllRow[0].count, total: totalCardAllRow[0].total },
       },
       monthly: {
         orders: monthlyOrdersRow[0].count,
@@ -503,7 +654,7 @@ exports.approveCommission = asyncHandler(async (req, res, next) => {
 
   const updated = await Commission.update(req.params.id, {
     status: 'approved',
-    approvedBy: req.user.id,
+    approvedBy_id: req.user.id,
     approvedAt: new Date(),
     notes: req.body.notes || commission.notes,
   });
@@ -531,7 +682,7 @@ exports.rejectCommission = asyncHandler(async (req, res, next) => {
   const updated = await Commission.update(req.params.id, {
     status: 'rejected',
     rejectionReason,
-    approvedBy: req.user.id,
+    approvedBy_id: req.user.id,
     approvedAt: new Date(),
   });
 
@@ -556,7 +707,7 @@ exports.payCommission = asyncHandler(async (req, res, next) => {
 
   const updated = await Commission.update(req.params.id, {
     status: 'paid',
-    paidBy: req.user.id,
+    paidBy_id: req.user.id,
     paidAt: new Date(),
     paymentReference: req.body.paymentReference || '',
     paymentMethod: req.body.paymentMethod || 'bank_transfer',
@@ -597,19 +748,32 @@ exports.getCustomers = asyncHandler(async (req, res, next) => {
   const [customers] = await pool.query(
     `SELECT cu.*,
       cl.name AS client_name, cl.email AS client_email, cl.company_name AS client_company,
-      fso.name AS fso_name, fso.email AS fso_email, fso.employeeId AS fso_employeeId
+      fso.name AS fso_name, fso.email AS fso_email, fso.employeeId AS fso_employeeId,
+      usr.avatar AS user_avatar, usr.dateOfBirth AS user_dateOfBirth, usr.gender AS user_gender,
+      usr.savedPaymentMethods AS user_savedPaymentMethods, usr.id AS user_id
      FROM customers cu
      LEFT JOIN users cl ON cu.client_id = cl.id
      LEFT JOIN users fso ON cu.fieldSalesOfficer_id = fso.id
+     LEFT JOIN users usr ON usr.email = cu.email AND usr.role = 'customer'
      WHERE ${where} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
     params
   );
 
-  const data = customers.map((cu) => ({
-    ...cleanRow(cu, 'client_name', 'client_email', 'client_company', 'fso_name', 'fso_email', 'fso_employeeId'),
-    client: cu.client_name != null ? { name: cu.client_name, email: cu.client_email, company: cu.client_company } : null,
-    fieldSalesOfficer: cu.fso_name != null ? { name: cu.fso_name, email: cu.fso_email, employeeId: cu.fso_employeeId } : null,
-  }));
+  const data = customers.map((cu) => {
+    let savedPaymentMethods = [];
+    try { savedPaymentMethods = typeof cu.user_savedPaymentMethods === 'string' ? JSON.parse(cu.user_savedPaymentMethods) : (cu.user_savedPaymentMethods || []); } catch { savedPaymentMethods = []; }
+    return {
+      ...cleanRow(cu, 'client_name', 'client_email', 'client_company', 'fso_name', 'fso_email', 'fso_employeeId',
+        'user_avatar', 'user_dateOfBirth', 'user_gender', 'user_savedPaymentMethods', 'user_id'),
+      client: cu.client_name != null ? { name: cu.client_name, email: cu.client_email, company: cu.client_company } : null,
+      fieldSalesOfficer: cu.fso_name != null ? { name: cu.fso_name, email: cu.fso_email, employeeId: cu.fso_employeeId } : null,
+      avatar: cu.user_avatar || null,
+      dateOfBirth: cu.user_dateOfBirth || null,
+      gender: cu.user_gender || null,
+      savedPaymentMethods,
+      userId: cu.user_id || null,
+    };
+  });
 
   res.status(200).json({
     success: true, count: data.length, total,
@@ -622,10 +786,13 @@ exports.getCustomer = asyncHandler(async (req, res, next) => {
   const [rows] = await pool.query(
     `SELECT cu.*,
       cl.name AS client_name, cl.email AS client_email, cl.company_name AS client_company,
-      fso.name AS fso_name, fso.email AS fso_email, fso.employeeId AS fso_employeeId
+      fso.name AS fso_name, fso.email AS fso_email, fso.employeeId AS fso_employeeId,
+      usr.avatar AS user_avatar, usr.dateOfBirth AS user_dateOfBirth, usr.gender AS user_gender,
+      usr.savedPaymentMethods AS user_savedPaymentMethods, usr.id AS user_id
      FROM customers cu
      LEFT JOIN users cl ON cu.client_id = cl.id
      LEFT JOIN users fso ON cu.fieldSalesOfficer_id = fso.id
+     LEFT JOIN users usr ON usr.email = cu.email AND usr.role = 'customer'
      WHERE cu.id = ?`,
     [req.params.id]
   );
@@ -633,10 +800,25 @@ exports.getCustomer = asyncHandler(async (req, res, next) => {
   if (!rows[0]) return next(new ErrorResponse('Customer not found', 404));
 
   const cu = rows[0];
+  let savedPaymentMethods = [];
+  try { savedPaymentMethods = typeof cu.user_savedPaymentMethods === 'string' ? JSON.parse(cu.user_savedPaymentMethods) : (cu.user_savedPaymentMethods || []); } catch { savedPaymentMethods = []; }
+
+  const [addresses] = await pool.query(
+    'SELECT * FROM customer_addresses WHERE customer_id = ? ORDER BY isDefault DESC, created_at DESC',
+    [cu.id]
+  );
+
   const data = {
-    ...cleanRow(cu, 'client_name', 'client_email', 'client_company', 'fso_name', 'fso_email', 'fso_employeeId'),
+    ...cleanRow(cu, 'client_name', 'client_email', 'client_company', 'fso_name', 'fso_email', 'fso_employeeId',
+      'user_avatar', 'user_dateOfBirth', 'user_gender', 'user_savedPaymentMethods', 'user_id'),
     client: cu.client_name != null ? { name: cu.client_name, email: cu.client_email, company: cu.client_company } : null,
     fieldSalesOfficer: cu.fso_name != null ? { name: cu.fso_name, email: cu.fso_email, employeeId: cu.fso_employeeId } : null,
+    avatar: cu.user_avatar || null,
+    dateOfBirth: cu.user_dateOfBirth || null,
+    gender: cu.user_gender || null,
+    savedPaymentMethods,
+    addresses,
+    userId: cu.user_id || null,
   };
 
   res.status(200).json({ success: true, data });
@@ -839,4 +1021,200 @@ exports.getReports = asyncHandler(async (req, res, next) => {
     success: true,
     data: { salesReport, userGrowth, topProducts, topFSOs, commissionReport, revenueByCategory },
   });
+});
+
+// ============================================================
+// ORDER CANCEL (Super Admin)
+// ============================================================
+
+exports.cancelOrder = asyncHandler(async (req, res, next) => {
+  const { reason } = req.body;
+  const order = await Order.findById(req.params.id);
+  if (!order) return next(new ErrorResponse('Order not found', 404));
+  if (['delivered', 'completed', 'cancelled', 'refunded'].includes(order.status)) {
+    return next(new ErrorResponse('Cannot cancel order in current status', 400));
+  }
+
+  const pool = getPool();
+  const items = await Order.getItems(order.id);
+  for (const item of items) {
+    const product = await Product.findById(item.product_id);
+    if (product && product.trackInventory) {
+      const qtyToRestore = item.quantity - (item.fulfilledQuantity || 0);
+      if (qtyToRestore > 0) {
+        await Product.updateStock(product.id, qtyToRestore);
+        await Product.pool.query(
+          'UPDATE products SET totalSold = GREATEST(totalSold - ?, 0), totalRevenue = GREATEST(totalRevenue - ?, 0) WHERE id = ?',
+          [qtyToRestore, item.price * qtyToRestore, product.id]
+        );
+      }
+    }
+  }
+
+  await Order.updateStatus(order.id, 'cancelled');
+  await Order.update(order.id, { cancelReason: reason || 'Cancelled by super admin' });
+
+  if (order.customer_id) {
+    const customer = await Customer.findById(order.customer_id);
+    if (customer) await Customer.updateStats(order.customer_id);
+  }
+
+  await pool.query("UPDATE payments SET status = 'failed' WHERE order_id = ? AND status IN ('pending', 'processing')", [order.id]);
+  await pool.query("UPDATE commissions SET status = 'cancelled' WHERE order_id = ? AND status = 'pending'", [order.id]);
+
+  const updatedOrder = await Order.findById(order.id);
+  res.status(200).json({ success: true, message: 'Order cancelled successfully', data: updatedOrder });
+});
+
+// ============================================================
+// PAYMENT REFUND (Super Admin)
+// ============================================================
+
+exports.refundPayment = asyncHandler(async (req, res, next) => {
+  const { amount, reason, method } = req.body;
+  const pool = getPool();
+
+  const [rows] = await pool.query('SELECT * FROM payments WHERE id = ?', [req.params.id]);
+  const payment = rows[0];
+  if (!payment) return next(new ErrorResponse('Payment not found', 404));
+  if (payment.status === 'refunded') return next(new ErrorResponse('Payment already refunded', 400));
+
+  const refundAmount = Number(amount) || payment.amount;
+  if (refundAmount > payment.amount) return next(new ErrorResponse('Refund amount exceeds payment amount', 400));
+
+  const refundMethod = method || 'original_payment_method';
+  await pool.query(
+    `UPDATE payments SET status = 'refunded', refundAmount = ?, refundReason = ?, refundMethod = ?, refundedAt = NOW() WHERE id = ?`,
+    [refundAmount, reason || 'Refunded by super admin', refundMethod, req.params.id]
+  );
+
+  if (payment.order_id) {
+    await pool.query(
+      "UPDATE orders SET paymentStatus = 'refunded', refundAmount = ?, refundedAt = NOW() WHERE id = ?",
+      [refundAmount, payment.order_id]
+    );
+  }
+
+  const [updated] = await pool.query('SELECT * FROM payments WHERE id = ?', [req.params.id]);
+  res.status(200).json({ success: true, message: 'Payment refunded successfully', data: updated[0] });
+});
+
+// ============================================================
+// UPDATE ORDER PAYMENT STATUS (Super Admin)
+// ============================================================
+exports.updateOrderPaymentStatus = asyncHandler(async (req, res, next) => {
+  const { paymentStatus } = req.body;
+  const pool = getPool();
+
+  const allowed = ['pending', 'partial', 'paid', 'refunded', 'failed'];
+  if (!paymentStatus || !allowed.includes(paymentStatus)) {
+    return next(new ErrorResponse(`Invalid payment status. Allowed: ${allowed.join(', ')}`, 400));
+  }
+
+  const [rows] = await pool.query('SELECT * FROM orders WHERE id = ?', [req.params.id]);
+  const order = rows[0];
+  if (!order) return next(new ErrorResponse('Order not found', 404));
+
+  await pool.query('UPDATE orders SET paymentStatus = ?, updated_at = NOW() WHERE id = ?', [paymentStatus, req.params.id]);
+
+  if (order.paymentStatus !== paymentStatus) {
+    const orderToPayment = { pending: 'pending', partial: 'pending', paid: 'completed', refunded: 'refunded', failed: 'failed' };
+    await pool.query(
+      'UPDATE payments SET status = ?, updated_at = NOW() WHERE order_id = ?',
+      [orderToPayment[paymentStatus] || paymentStatus, req.params.id]
+    );
+  }
+
+  const [updated] = await pool.query('SELECT * FROM orders WHERE id = ?', [req.params.id]);
+  res.status(200).json({ success: true, message: 'Payment status updated', data: updated[0] });
+});
+
+// ============================================================
+// CREATE ORDER (Super Admin)
+// ============================================================
+exports.createOrder = asyncHandler(async (req, res, next) => {
+  const { customer_id, items, shippingAddress, billingAddress, notes, internalNotes, discount = 0, discountType = 'fixed', shippingCost = 0, paymentMethod, fieldSalesOfficer, expectedDeliveryDate } = req.body;
+
+  if (!customer_id) return next(new ErrorResponse('Customer ID is required', 400));
+  if (!items || items.length === 0) return next(new ErrorResponse('Order must contain at least one item', 400));
+
+  const customerDoc = await Customer.findById(customer_id);
+  if (!customerDoc) return next(new ErrorResponse('Customer not found', 404));
+
+  const processedItems = [];
+  let subtotal = 0;
+  for (const item of items) {
+    const product = await Product.findById(item.product_id || item.product);
+    if (!product) return next(new ErrorResponse(`Product ${item.product_id || item.product} not found`, 404));
+    if (product.trackInventory && product.stock < item.quantity) return next(new ErrorResponse(`Insufficient stock for ${product.name} (available: ${product.stock})`, 400));
+
+    const price = item.price || product.price;
+    const taxRate = item.taxRate || product.taxRate || 0;
+    const itemTotal = price * item.quantity;
+    const taxAmount = (itemTotal * taxRate) / 100;
+    processedItems.push({
+      product_id: product.id, variant: item.variant || null, name: product.name, sku: product.sku,
+      price, compareAtPrice: product.compareAtPrice, costPrice: product.costPrice,
+      quantity: item.quantity, discount: item.discount || 0, taxRate, taxAmount,
+      total: itemTotal + taxAmount,
+    });
+    subtotal += itemTotal;
+  }
+
+  let discountAmount = discount;
+  if (discountType === 'percentage') discountAmount = (subtotal * discount) / 100;
+  const taxTotal = processedItems.reduce((sum, item) => sum + item.taxAmount, 0);
+  const total = subtotal - discountAmount + taxTotal + shippingCost;
+
+  let fsoId = fieldSalesOfficer || customerDoc.fieldSalesOfficer_id || null;
+  let clientId = customerDoc.client_id || null;
+  let commissionRate = 0;
+  if (fsoId) { const fso = await User.findById(fsoId); if (fso) commissionRate = fso.commissionRate || 0; }
+
+  const orderData = {
+    client_id: clientId, customer_id: customer_id, fieldSalesOfficer_id: fsoId,
+    subtotal, discount: discountAmount, discountType, taxAmount: taxTotal,
+    shippingCost, total, commission_rate: commissionRate,
+    commission_amount: commissionRate > 0 ? (total * commissionRate) / 100 : 0,
+    shippingAddress: shippingAddress ? JSON.stringify(shippingAddress) : null,
+    billingAddress: billingAddress ? JSON.stringify(billingAddress) : (shippingAddress ? JSON.stringify(shippingAddress) : null),
+    notes, internalNotes, paymentMethod, source: 'admin',
+    expectedDeliveryDate: expectedDeliveryDate ? new Date(expectedDeliveryDate) : null,
+    status: 'pending', paymentStatus: 'pending',
+  };
+
+  const order = await Order.createWithItems(orderData, processedItems);
+
+  // Decrement stock
+  for (const item of processedItems) {
+    const product = await Product.findById(item.product_id);
+    if (product && product.trackInventory) {
+      await Product.updateStock(product.id, -item.quantity);
+    }
+    await Product.incrementSales(item.product_id, item.price * item.quantity);
+  }
+
+  // Update customer stats
+  await Customer.updateStats(customer_id);
+
+  // Create commission if FSO assigned
+  if (fsoId && commissionRate > 0) {
+    const commissionData = {
+      fieldSalesOfficer_id: fsoId, client_id: clientId, order_id: order.id,
+      customer_id, orderAmount: total, commissionRate,
+      commissionAmount: (total * commissionRate) / 100, status: 'pending',
+    };
+    const periodData = await Commission.setPeriod(commissionData);
+    await Commission.create(periodData);
+  }
+
+  // Create payment record
+  const paymentStatus = paymentMethod === 'card' ? 'completed' : 'pending';
+  await pool.query(
+    `INSERT INTO payments (order_id, user_id, client_id, amount, method, status, gateway, metadata, paidAt)
+     VALUES (?, ?, ?, ?, ?, ?, 'admin', ?, ${paymentStatus === 'completed' ? 'NOW()' : 'NULL'})`,
+    [order.id, req.user.id, clientId || 0, total, paymentMethod || 'other', paymentStatus, JSON.stringify({ createdBy: 'super_admin' })]
+  );
+
+  res.status(201).json({ success: true, data: order });
 });

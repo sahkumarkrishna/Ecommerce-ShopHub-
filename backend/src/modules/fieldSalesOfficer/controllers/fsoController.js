@@ -1,351 +1,572 @@
 const asyncHandler = require('../../../utils/asyncHandler');
 const ErrorResponse = require('../../../utils/errorResponse');
-const User = require('../../../models/User');
+const Order = require('../../../models/Order');
 const Product = require('../../../models/Product');
-const Cart = require('../../../models/Cart');
+const Customer = require('../../../models/Customer');
+const Commission = require('../../../models/Commission');
+const User = require('../../../models/User');
+const { getPool } = require('../../../config/db');
 
-// ============================================================
-// HELPERS
-// ============================================================
-
-async function enrichWithOwners(products) {
-  if (!products.length) return products;
-  const ownerIds = [...new Set(products.map(p => p.owner_id).filter(Boolean))];
-  if (!ownerIds.length) return products;
-  const owners = await User.find({ id: { $in: ownerIds } }, { select: 'id, name, company' });
-  const ownerMap = {};
-  owners.forEach(u => { ownerMap[u.id] = u; });
-  return products.map(p => ({ ...p, owner: ownerMap[p.owner_id] || null }));
-}
-
-async function getEnrichedCartItems(cartId) {
-  const items = await Cart.getItems(cartId);
-  if (!items.length) return [];
-  const productIds = [...new Set(items.map(i => i.product_id))];
-  const products = productIds.length ? await Product.find({ id: { $in: productIds } }) : [];
-  const productMap = {};
-  products.forEach(p => { productMap[p.id] = p; });
-  return items.map(item => ({ ...item, product: productMap[item.product_id] || null }));
-}
-
-async function getEnrichedWishlistItems(cartId) {
-  const items = await Cart.getWishlist(cartId);
-  if (!items.length) return [];
-  const productIds = [...new Set(items.map(i => i.product_id))];
-  const products = productIds.length ? await Product.find({ id: { $in: productIds } }) : [];
-  const productMap = {};
-  products.forEach(p => { productMap[p.id] = p; });
-  return items.map(item => ({ ...item, product: productMap[item.product_id] || null }));
-}
-
-// ============================================================
-// FSO PROFILE
-// ============================================================
-
-// @desc    Get FSO profile
-// @route   GET /api/v1/fso/profile
-// @access  Private (field_sales_officer)
-exports.getProfile = asyncHandler(async (req, res, next) => {
-  const user = await User.findById(req.user.id);
-  if (!user) return next(new ErrorResponse('User not found', 404));
-  delete user.password;
-  res.status(200).json({ success: true, data: user });
-});
-
-// @desc    Update FSO profile
-// @route   PUT /api/v1/fso/profile
-// @access  Private (field_sales_officer)
-exports.updateProfile = asyncHandler(async (req, res, next) => {
-  const allowedFields = ['name', 'phone', 'avatar', 'address'];
-  const updates = {};
-  allowedFields.forEach(field => {
-    if (req.body[field] !== undefined) updates[field] = req.body[field];
-  });
-
-  if (!Object.keys(updates).length) {
-    return next(new ErrorResponse('No valid fields to update', 400));
-  }
-
-  const user = await User.update(req.user.id, updates);
-  if (!user) return next(new ErrorResponse('User not found', 404));
-  delete user.password;
-  res.status(200).json({ success: true, data: user });
-});
-
-// @desc    Update FSO location
-// @route   PUT /api/v1/fso/location
-// @access  Private (field_sales_officer)
-exports.updateLocation = asyncHandler(async (req, res, next) => {
-  const { longitude, latitude } = req.body;
-  if (longitude === undefined || latitude === undefined) {
-    return next(new ErrorResponse('Longitude and latitude are required', 400));
-  }
-  await User.update(req.user.id, {
-    location: { type: 'Point', coordinates: [longitude, latitude] },
-    lastLocationUpdate: new Date(),
-  });
-  res.status(200).json({ success: true, message: 'Location updated' });
-});
-
-// ============================================================
-// FSO PRODUCT CATALOG
-// ============================================================
-
-// @desc    Browse all active products (FSO catalog)
-// @route   GET /api/v1/fso/products
-// @access  Private (field_sales_officer)
-exports.getProducts = asyncHandler(async (req, res, next) => {
-  const { page = 1, limit = 20, search, category, minPrice, maxPrice, inStock, sort = '-createdAt' } = req.query;
-
-  const query = { status: 'active' };
-  if (search) query.name = { $regex: search };
-  if (category) query.category = category;
-  if (minPrice || maxPrice) {
-    query.price = {};
-    if (minPrice) query.price.$gte = parseFloat(minPrice);
-    if (maxPrice) query.price.$lte = parseFloat(maxPrice);
-  }
-  if (inStock === 'true') {
-    query.$or = [
-      { trackInventory: false },
-      { trackInventory: true, stock: { $gt: 0 } },
-    ];
-  }
-
-  const sortMap = {
-    '-createdAt': 'created_at DESC',
-    'createdAt': 'created_at ASC',
-    '-price': 'price DESC',
-    'price': 'price ASC',
-    '-name': 'name DESC',
-    'name': 'name ASC',
+async function populateOrder(order) {
+  if (!order) return null;
+  const [customer, fso, client, items] = await Promise.all([
+    order.customer_id ? Customer.findById(order.customer_id) : null,
+    order.fieldSalesOfficer_id ? User.findById(order.fieldSalesOfficer_id) : null,
+    order.client_id ? User.findById(order.client_id) : null,
+    Order.getItems(order.id),
+  ]);
+  return {
+    ...order,
+    customer: customer ? { id: customer.id, name: customer.name, phone: customer.phone, email: customer.email, companyName: customer.companyName } : null,
+    fieldSalesOfficer: fso ? { id: fso.id, name: fso.name, email: fso.email, employeeId: fso.employeeId } : null,
+    client: client ? { id: client.id, name: client.name, company_name: client.company_name, company_phone: client.company_phone } : null,
+    items,
   };
-  const orderBy = sortMap[sort] || 'created_at DESC';
+}
 
-  const pageNum = parseInt(page, 10);
-  const limitNum = parseInt(limit, 10);
-  const offset = (pageNum - 1) * limitNum;
+// ======================== DASHBOARD ========================
+exports.getDashboard = asyncHandler(async (req, res, next) => {
+  const fsoId = req.user.id;
+  const pool = getPool();
 
-  const [products, total] = await Promise.all([
-    Product.find(query, {
-      select: 'name, sku, price, compareAtPrice, images, stock, category, brand, isFeatured, description',
-      orderBy,
-      limit: limitNum,
-      offset,
-    }),
-    Product.count(query),
-  ]);
+  const [orderStats] = await pool.query(`
+    SELECT
+      COUNT(*) as totalOrders,
+      COALESCE(SUM(total), 0) as totalRevenue,
+      SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pendingOrders,
+      SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) as processingOrders,
+      SUM(CASE WHEN status = 'shipped' THEN 1 ELSE 0 END) as shippedOrders,
+      SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) as deliveredOrders,
+      SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) as cancelledOrders
+    FROM orders WHERE fieldSalesOfficer_id = ?
+  `, [fsoId]);
 
-  const enrichedProducts = await enrichWithOwners(products);
+  const [customerStats] = await pool.query(`
+    SELECT
+      COUNT(*) as totalCustomers,
+      SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as activeCustomers
+    FROM customers WHERE fieldSalesOfficer_id = ?
+  `, [fsoId]);
 
-  res.status(200).json({
-    success: true,
-    count: enrichedProducts.length,
-    total,
-    totalPages: Math.ceil(total / limitNum),
-    currentPage: pageNum,
-    data: enrichedProducts,
-  });
-});
+  const [commissionStats] = await pool.query(`
+    SELECT
+      COUNT(*) as totalCommissions,
+      COALESCE(SUM(commissionAmount), 0) as totalEarned,
+      COALESCE(SUM(CASE WHEN status = 'pending' THEN commissionAmount ELSE 0 END), 0) as pendingAmount,
+      COALESCE(SUM(CASE WHEN status = 'paid' THEN commissionAmount ELSE 0 END), 0) as paidAmount
+    FROM commissions WHERE fieldSalesOfficer_id = ?
+  `, [fsoId]);
 
-// @desc    Get single product detail (FSO)
-// @route   GET /api/v1/fso/products/:id
-// @access  Private (field_sales_officer)
-exports.getProduct = asyncHandler(async (req, res, next) => {
-  const product = await Product.findOne({ id: req.params.id, status: 'active' });
-  if (!product) return next(new ErrorResponse('Product not found', 404));
+  const [recentOrders] = await pool.query(`
+    SELECT o.*, c.name as customer_name FROM orders o
+    LEFT JOIN customers c ON o.customer_id = c.id
+    WHERE o.fieldSalesOfficer_id = ? ORDER BY o.created_at DESC LIMIT 5
+  `, [fsoId]);
 
-  const [enriched] = await enrichWithOwners([product]);
-  res.status(200).json({ success: true, data: enriched });
-});
-
-// @desc    Search products for FSO
-// @route   GET /api/v1/fso/products/search
-// @access  Private (field_sales_officer)
-exports.searchProducts = asyncHandler(async (req, res, next) => {
-  const { q, category, minPrice, maxPrice, inStock, page = 1, limit = 20 } = req.query;
-  const query = { status: 'active' };
-  if (q) query.name = { $regex: q };
-  if (category) query.category = category;
-  if (minPrice || maxPrice) {
-    query.price = {};
-    if (minPrice) query.price.$gte = parseFloat(minPrice);
-    if (maxPrice) query.price.$lte = parseFloat(maxPrice);
-  }
-  if (inStock === 'true') {
-    query.$or = [
-      { trackInventory: false },
-      { trackInventory: true, stock: { $gt: 0 } },
-    ];
-  }
-
-  const pageNum = parseInt(page, 10);
-  const limitNum = parseInt(limit, 10);
-  const offset = (pageNum - 1) * limitNum;
-
-  const [products, total] = await Promise.all([
-    Product.find(query, {
-      select: 'name, sku, price, compareAtPrice, images, stock, category, brand, isFeatured',
-      orderBy: 'isFeatured DESC, created_at DESC',
-      limit: limitNum,
-      offset,
-    }),
-    Product.count(query),
-  ]);
+  const recentOrdersPopulated = await Promise.all(recentOrders.map(populateOrder));
 
   res.status(200).json({
     success: true,
-    count: products.length,
-    total,
-    totalPages: Math.ceil(total / limitNum),
-    currentPage: pageNum,
-    data: products,
+    data: {
+      orders: orderStats[0] || { totalOrders: 0, totalRevenue: 0, pendingOrders: 0, processingOrders: 0, shippedOrders: 0, deliveredOrders: 0, cancelledOrders: 0 },
+      customers: customerStats[0] || { totalCustomers: 0, activeCustomers: 0 },
+      commissions: commissionStats[0] || { totalCommissions: 0, totalEarned: 0, pendingAmount: 0, paidAmount: 0 },
+      recentOrders: recentOrdersPopulated,
+    },
   });
 });
 
-// ============================================================
-// FSO CART (FSOs add products to cart on behalf of customers)
-// ============================================================
-
-// @desc    Get FSO's cart
-// @route   GET /api/v1/fso/cart
-// @access  Private (field_sales_officer)
-exports.getCart = asyncHandler(async (req, res, next) => {
-  let cart = await Cart.findOne('user_id = ?', [req.user.id]);
-  if (!cart) {
-    cart = await Cart.create({ user_id: req.user.id });
-  }
-  const items = await getEnrichedCartItems(cart.id);
-  res.status(200).json({ success: true, data: { ...cart, items } });
-});
-
-// @desc    Add item to FSO's cart
-// @route   POST /api/v1/fso/cart
-// @access  Private (field_sales_officer)
-exports.addToCart = asyncHandler(async (req, res, next) => {
-  const { productId, quantity = 1, variant } = req.body;
-
-  const product = await Product.findOne({ id: productId, status: 'active' });
-  if (!product) return next(new ErrorResponse('Product not found', 404));
-  if (product.trackInventory && product.stock < quantity) {
-    return next(new ErrorResponse('Insufficient stock', 400));
+// ======================== ORDERS ========================
+exports.getOrders = asyncHandler(async (req, res, next) => {
+  const { page = 1, limit = 20, status, search, sort = '-created_at' } = req.query;
+  const conditions = ['o.fieldSalesOfficer_id = ?'];
+  const params = [req.user.id];
+  if (status) { conditions.push('o.status = ?'); params.push(status); }
+  if (search) {
+    conditions.push('(o.orderNumber LIKE ? OR c.name LIKE ?)');
+    params.push(`%${search}%`, `%${search}%`);
   }
 
-  let cart = await Cart.findOne('user_id = ?', [req.user.id]);
-  if (!cart) {
-    cart = await Cart.create({ user_id: req.user.id });
-  }
+  const whereClause = conditions.join(' AND ');
+  const pageNum = parseInt(page, 10);
+  const limitNum = parseInt(limit, 10);
+  const offset = (pageNum - 1) * limitNum;
+  const orderBy = sort.startsWith('-') ? `o.${sort.slice(1)} DESC` : `o.${sort} ASC`;
 
-  await Cart.addItem(cart.id, productId, quantity, product.price, variant);
-
-  const items = await getEnrichedCartItems(cart.id);
-  res.status(200).json({ success: true, data: { ...cart, items } });
-});
-
-// @desc    Update FSO cart item quantity
-// @route   PUT /api/v1/fso/cart/:itemId
-// @access  Private (field_sales_officer)
-exports.updateCartItem = asyncHandler(async (req, res, next) => {
-  const { quantity } = req.body;
-  if (!quantity || quantity < 1) return next(new ErrorResponse('Quantity must be at least 1', 400));
-
-  const cart = await Cart.findOne('user_id = ?', [req.user.id]);
-  if (!cart) return next(new ErrorResponse('Cart not found', 404));
-
-  const cartItems = await Cart.getItems(cart.id);
-  const item = cartItems.find(i => String(i.id) === String(req.params.itemId));
-  if (!item) return next(new ErrorResponse('Cart item not found', 404));
-
-  const product = await Product.findById(item.product_id);
-  if (product && product.trackInventory && product.stock < quantity) {
-    return next(new ErrorResponse('Insufficient stock', 400));
-  }
-
-  await Cart.updateItemQuantity(req.params.itemId, quantity);
-
-  const items = await getEnrichedCartItems(cart.id);
-  res.status(200).json({ success: true, data: { ...cart, items } });
-});
-
-// @desc    Remove item from FSO's cart
-// @route   DELETE /api/v1/fso/cart/:itemId
-// @access  Private (field_sales_officer)
-exports.removeFromCart = asyncHandler(async (req, res, next) => {
-  const cart = await Cart.findOne('user_id = ?', [req.user.id]);
-  if (!cart) return next(new ErrorResponse('Cart not found', 404));
-
-  const cartItems = await Cart.getItems(cart.id);
-  const item = cartItems.find(i => String(i.id) === String(req.params.itemId));
-  if (!item) return next(new ErrorResponse('Cart item not found', 404));
-
-  await Cart.removeItem(req.params.itemId);
-
-  const items = await getEnrichedCartItems(cart.id);
-  res.status(200).json({ success: true, data: { ...cart, items } });
-});
-
-// @desc    Clear FSO's cart
-// @route   DELETE /api/v1/fso/cart
-// @access  Private (field_sales_officer)
-exports.clearCart = asyncHandler(async (req, res, next) => {
-  const cart = await Cart.findOne('user_id = ?', [req.user.id]);
-  if (!cart) return next(new ErrorResponse('Cart not found', 404));
-
-  await Cart.pool.query('DELETE FROM cart_items WHERE cart_id = ?', [cart.id]);
-  res.status(200).json({ success: true, message: 'Cart cleared' });
-});
-
-// ============================================================
-// FSO WISHLIST
-// ============================================================
-
-// @desc    Get FSO's wishlist
-// @route   GET /api/v1/fso/wishlist
-// @access  Private (field_sales_officer)
-exports.getWishlist = asyncHandler(async (req, res, next) => {
-  let cart = await Cart.findOne('user_id = ?', [req.user.id]);
-  if (!cart) {
-    cart = await Cart.create({ user_id: req.user.id });
-  }
-  const items = await getEnrichedWishlistItems(cart.id);
-  res.status(200).json({ success: true, data: items });
-});
-
-// @desc    Add product to FSO's wishlist
-// @route   POST /api/v1/fso/wishlist
-// @access  Private (field_sales_officer)
-exports.addToWishlist = asyncHandler(async (req, res, next) => {
-  const { productId } = req.body;
-
-  const product = await Product.findOne({ id: productId, status: 'active' });
-  if (!product) return next(new ErrorResponse('Product not found', 404));
-
-  let cart = await Cart.findOne('user_id = ?', [req.user.id]);
-  if (!cart) {
-    cart = await Cart.create({ user_id: req.user.id });
-  }
-
-  const [existing] = await Cart.pool.query(
-    'SELECT id FROM wishlist_items WHERE cart_id = ? AND product_id = ?',
-    [cart.id, productId]
+  const pool = getPool();
+  const [countResult] = await pool.query(
+    `SELECT COUNT(*) as cnt FROM orders o LEFT JOIN customers c ON o.customer_id = c.id WHERE ${whereClause}`,
+    params
   );
-  if (existing.length) return next(new ErrorResponse('Product already in wishlist', 400));
+  const total = countResult[0].cnt;
 
-  await Cart.addToWishlist(cart.id, productId);
+  const [orders] = await pool.query(
+    `SELECT o.* FROM orders o LEFT JOIN customers c ON o.customer_id = c.id WHERE ${whereClause} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+    [...params, limitNum, offset]
+  );
 
-  const items = await getEnrichedWishlistItems(cart.id);
-  res.status(200).json({ success: true, data: items });
+  const populatedOrders = await Promise.all(orders.map(populateOrder));
+
+  res.status(200).json({
+    success: true, count: populatedOrders.length, total,
+    totalPages: Math.ceil(total / limitNum), currentPage: pageNum,
+    data: populatedOrders,
+  });
 });
 
-// @desc    Remove product from FSO's wishlist
-// @route   DELETE /api/v1/fso/wishlist/:productId
-// @access  Private (field_sales_officer)
-exports.removeFromWishlist = asyncHandler(async (req, res, next) => {
-  const cart = await Cart.findOne('user_id = ?', [req.user.id]);
-  if (!cart) return next(new ErrorResponse('Cart not found', 404));
+exports.updateOrderStatus = asyncHandler(async (req, res, next) => {
+  const { status, notes } = req.body;
+  const pool = getPool();
+  const [result] = await pool.query(
+    'UPDATE orders SET status = ?, notes = COALESCE(?, notes), updated_at = NOW() WHERE id = ? AND fieldSalesOfficer_id = ?',
+    [status, notes || null, req.params.id, req.user.id]
+  );
+  if (result.affectedRows === 0) return next(new ErrorResponse('Order not found', 404));
 
-  await Cart.removeFromWishlist(cart.id, req.params.productId);
+  const [rows] = await pool.query('SELECT * FROM orders WHERE id = ?', [req.params.id]);
+  const order = rows[0];
 
-  const items = await getEnrichedWishlistItems(cart.id);
-  res.status(200).json({ success: true, data: items });
+  const EVENT_MAP = {
+    pending: { event: 'order_placed', title: 'Order Placed', status: 'info', description: 'Order is pending confirmation' },
+    processing: { event: 'order_processing', title: 'Order Processing', status: 'info', description: 'Order is being processed' },
+    packed: { event: 'order_packed', title: 'Order Packed', status: 'success', description: 'Order has been packed' },
+    shipped: { event: 'order_shipped', title: 'Order Shipped', status: 'success', description: 'Order has been shipped' },
+    out_for_delivery: { event: 'order_out_for_delivery', title: 'Out for Delivery', status: 'info', description: 'Order is out for delivery' },
+    delivered: { event: 'order_delivered', title: 'Order Delivered', status: 'success', description: 'Order has been delivered' },
+    completed: { event: 'order_completed', title: 'Order Completed', status: 'success', description: 'Order completed successfully' },
+    cancelled: { event: 'order_cancelled', title: 'Order Cancelled', status: 'error', description: notes || 'Order has been cancelled' },
+    returned: { event: 'order_returned', title: 'Order Returned', status: 'warning', description: 'Order has been returned' },
+    refunded: { event: 'order_refunded', title: 'Order Refunded', status: 'warning', description: 'Order has been refunded' },
+  };
+
+  const evt = EVENT_MAP[status];
+  if (evt) {
+    await pool.query(
+      `INSERT INTO product_tracking (entityType, entityId, order_id, client_id, fieldSalesOfficer_id, customer_id, event, status, title, description, performedBy_id, performedByRole, created_at)
+       VALUES ('order', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'field_sales_officer', NOW())`,
+      [order.id, order.id, order.client_id, req.user.id, order.customer_id, evt.event, evt.status, evt.title, evt.description, req.user.id]
+    );
+  }
+
+  if (status === 'delivered') {
+    const [existing] = await pool.query('SELECT id FROM commissions WHERE order_id = ?', [order.id]);
+    if (!existing.length) {
+      const orderAmount = Number(order.total) || 0;
+      const commissionRate = 5.00;
+      const commissionAmount = Math.round(orderAmount * commissionRate / 100 * 100) / 100;
+      await pool.query(
+        `INSERT INTO commissions (fieldSalesOfficer_id, client_id, order_id, customer_id, orderAmount, commissionRate, commissionAmount, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NOW())`,
+        [req.user.id, order.client_id, order.id, order.customer_id, orderAmount, commissionRate, commissionAmount]
+      );
+    }
+  }
+
+  const populated = await populateOrder(order);
+  res.status(200).json({ success: true, data: populated });
+});
+
+// ======================== CUSTOMERS ========================
+exports.getCustomers = asyncHandler(async (req, res, next) => {
+  const { page = 1, limit = 20, search, status, type, sort = '-created_at' } = req.query;
+  const conditions = ['fieldSalesOfficer_id = ?'];
+  const params = [req.user.id];
+  if (search) { conditions.push('(name LIKE ? OR email LIKE ? OR phone LIKE ? OR companyName LIKE ?)'); params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`); }
+  if (status) { conditions.push('status = ?'); params.push(status); }
+  if (type) { conditions.push('type = ?'); params.push(type); }
+
+  const whereClause = conditions.join(' AND ');
+  const pageNum = parseInt(page, 10);
+  const limitNum = parseInt(limit, 10);
+  const offset = (pageNum - 1) * limitNum;
+  const orderBy = sort.startsWith('-') ? `${sort.slice(1)} DESC` : `${sort} ASC`;
+
+  const [customers, total] = await Promise.all([
+    Customer.find(whereClause, params, { limit: limitNum, offset, orderBy }),
+    Customer.count(whereClause, params),
+  ]);
+
+  const enriched = await Promise.all(customers.map(async (c) => {
+    const client = c.client_id ? await User.findById(c.client_id) : null;
+    return { ...c, client: client ? { id: client.id, name: client.name, company_name: client.company_name } : null };
+  }));
+
+  res.status(200).json({ success: true, count: enriched.length, total, totalPages: Math.ceil(total / limitNum), currentPage: pageNum, data: enriched });
+});
+
+exports.getCustomer = asyncHandler(async (req, res, next) => {
+  const pool = getPool();
+  const [rows] = await pool.query('SELECT * FROM customers WHERE id = ? AND fieldSalesOfficer_id = ?', [req.params.id, req.user.id]);
+  if (!rows.length) return next(new ErrorResponse('Customer not found', 404));
+  const customer = rows[0];
+  const client = customer.client_id ? await User.findById(customer.client_id) : null;
+  res.status(200).json({ success: true, data: { ...customer, client: client ? { id: client.id, name: client.name, company_name: client.company_name } : null } });
+});
+
+// ======================== SELLERS / CLIENTS ========================
+exports.getSellers = asyncHandler(async (req, res, next) => {
+  const { page = 1, limit = 20, search, status, sort = '-created_at' } = req.query;
+  const pool = getPool();
+  const conditions = ['u.role = ?'];
+  const params = ['client'];
+  if (search) { conditions.push('(u.name LIKE ? OR u.email LIKE ? OR u.company_name LIKE ?)'); params.push(`%${search}%`, `%${search}%`, `%${search}%`); }
+  if (status) { conditions.push('u.isActive = ?'); params.push(status === 'active' ? 1 : 0); }
+
+  const whereClause = `WHERE ${conditions.join(' AND ')}`;
+  const pageNum = parseInt(page, 10);
+  const limitNum = parseInt(limit, 10);
+  const offset = (pageNum - 1) * limitNum;
+  const orderBy = sort.startsWith('-') ? `u.${sort.slice(1)} DESC` : `u.${sort} ASC`;
+
+  const [countResult] = await pool.query(`SELECT COUNT(*) as cnt FROM users u ${whereClause}`, params);
+  const total = countResult[0].cnt;
+
+  const [sellers] = await pool.query(
+    `SELECT u.id, u.name, u.email, u.phone, u.company_name, u.company_phone, u.company_email, u.isActive, u.created_at,
+      (SELECT COUNT(*) FROM orders WHERE client_id = u.id) as totalOrders,
+      (SELECT COALESCE(SUM(total), 0) FROM orders WHERE client_id = u.id) as totalRevenue,
+      (SELECT COUNT(*) FROM customers WHERE client_id = u.id) as totalCustomers
+    FROM users u ${whereClause} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+    [...params, limitNum, offset]
+  );
+
+  res.status(200).json({ success: true, count: sellers.length, total, totalPages: Math.ceil(total / limitNum), currentPage: pageNum, data: sellers });
+});
+
+// ======================== PRODUCTS ========================
+exports.getProducts = asyncHandler(async (req, res, next) => {
+  const { page = 1, limit = 20, search, status, category, sort = '-created_at' } = req.query;
+  const conditions = [];
+  const params = [];
+  if (search) { conditions.push('(p.name LIKE ? OR p.sku LIKE ? OR p.brand LIKE ?)'); params.push(`%${search}%`, `%${search}%`, `%${search}%`); }
+  if (status) { conditions.push('p.status = ?'); params.push(status); }
+  if (category) { conditions.push('p.category = ?'); params.push(category); }
+
+  const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const pageNum = parseInt(page, 10);
+  const limitNum = parseInt(limit, 10);
+  const offset = (pageNum - 1) * limitNum;
+  const orderBy = sort.startsWith('-') ? `p.${sort.slice(1)} DESC` : `p.${sort} ASC`;
+
+  const pool = getPool();
+  const [countResult] = await pool.query(`SELECT COUNT(*) as cnt FROM products p ${whereClause}`, params);
+  const total = countResult[0].cnt;
+
+  const [products] = await pool.query(
+    `SELECT p.*, u.name as owner_name, u.email as owner_email FROM products p
+     LEFT JOIN users u ON p.owner_id = u.id
+     ${whereClause} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+    [...params, limitNum, offset]
+  );
+
+  res.status(200).json({ success: true, count: products.length, total, totalPages: Math.ceil(total / limitNum), currentPage: pageNum, data: products });
+});
+
+// ======================== COMMISSIONS ========================
+exports.getCommissions = asyncHandler(async (req, res, next) => {
+  const { page = 1, limit = 20, status, sort = '-created_at' } = req.query;
+  const conditions = ['fieldSalesOfficer_id = ?'];
+  const params = [req.user.id];
+  if (status) { conditions.push('status = ?'); params.push(status); }
+
+  const whereClause = conditions.join(' AND ');
+  const pageNum = parseInt(page, 10);
+  const limitNum = parseInt(limit, 10);
+  const offset = (pageNum - 1) * limitNum;
+  const orderBy = sort.startsWith('-') ? `${sort.slice(1)} DESC` : `${sort} ASC`;
+
+  const [commissions, total] = await Promise.all([
+    Commission.find(whereClause, params, { limit: limitNum, offset, orderBy }),
+    Commission.count(whereClause, params),
+  ]);
+
+  const enriched = await Promise.all(commissions.map(async (c) => {
+    const [customer, order, client] = await Promise.all([
+      c.customer_id ? Customer.findById(c.customer_id) : null,
+      c.order_id ? Order.findById(c.order_id) : null,
+      c.client_id ? User.findById(c.client_id) : null,
+    ]);
+    return {
+      ...c,
+      customer: customer ? { id: customer.id, name: customer.name } : null,
+      order: order ? { id: order.id, orderNumber: order.orderNumber, total: order.total } : null,
+      client: client ? { id: client.id, name: client.name, company_name: client.company_name } : null,
+    };
+  }));
+
+  res.status(200).json({ success: true, count: enriched.length, total, totalPages: Math.ceil(total / limitNum), currentPage: pageNum, data: enriched });
+});
+
+exports.getCommissionStats = asyncHandler(async (req, res, next) => {
+  const pool = getPool();
+  const [overview] = await pool.query(`
+    SELECT status, COUNT(*) as count, COALESCE(SUM(commissionAmount), 0) as totalAmount
+    FROM commissions WHERE fieldSalesOfficer_id = ? GROUP BY status
+  `, [req.user.id]);
+
+  const [monthly] = await pool.query(`
+    SELECT YEAR(created_at) as year, MONTH(created_at) as month,
+      COALESCE(SUM(commissionAmount), 0) as totalCommission, COUNT(*) as count
+    FROM commissions WHERE fieldSalesOfficer_id = ?
+    GROUP BY YEAR(created_at), MONTH(created_at)
+    ORDER BY year ASC, month ASC LIMIT 12
+  `, [req.user.id]);
+
+  res.status(200).json({ success: true, data: { overview, monthly } });
+});
+
+// ======================== TRACKING ========================
+exports.getTracking = asyncHandler(async (req, res, next) => {
+  const { page = 1, limit = 20, search, entityType, sort = '-created_at' } = req.query;
+  const pool = getPool();
+  const conditions = ['t.fieldSalesOfficer_id = ?'];
+  const params = [req.user.id];
+
+  if (entityType) { conditions.push('t.entityType = ?'); params.push(entityType); }
+  if (search) { conditions.push('(t.event LIKE ? OR t.description LIKE ? OR t.trackingNumber LIKE ?)'); params.push(`%${search}%`, `%${search}%`, `%${search}%`); }
+
+  const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const pageNum = parseInt(page, 10);
+  const limitNum = parseInt(limit, 10);
+  const offset = (pageNum - 1) * limitNum;
+
+  const [countResult] = await pool.query(`SELECT COUNT(*) as cnt FROM product_tracking t ${whereClause}`, params);
+  const total = countResult[0].cnt;
+
+  const [events] = await pool.query(
+    `SELECT t.*, o.orderNumber as order_number, p.name as product_name, u.name as performer_name
+     FROM product_tracking t
+     LEFT JOIN orders o ON t.entityType = 'order' AND t.entityId = o.id
+     LEFT JOIN products p ON t.entityType = 'product' AND t.entityId = p.id
+     LEFT JOIN users u ON t.performedBy_id = u.id
+     ${whereClause} ORDER BY t.created_at DESC LIMIT ? OFFSET ?`,
+    [...params, limitNum, offset]
+  );
+
+  res.status(200).json({ success: true, count: events.length, total, totalPages: Math.ceil(total / limitNum), currentPage: pageNum, data: events });
+});
+
+// ======================== RETURNS / EXCHANGES / REFUNDS ========================
+exports.getReturns = asyncHandler(async (req, res, next) => {
+  const { page = 1, limit = 20, status, search, sort = '-created_at' } = req.query;
+  const pool = getPool();
+
+  const [custRows] = await pool.query('SELECT id FROM customers WHERE fieldSalesOfficer_id = ?', [req.user.id]);
+  const fsoCustomerIds = custRows.map(r => r.id);
+
+  if (!fsoCustomerIds.length) {
+    return res.status(200).json({ success: true, count: 0, total: 0, totalPages: 0, currentPage: 1, data: [] });
+  }
+
+  const conditions = [`r.customer_id IN (${fsoCustomerIds.map(() => '?').join(',')})`];
+  const params = [...fsoCustomerIds];
+  if (status) { conditions.push('r.status = ?'); params.push(status); }
+  if (search) { conditions.push('(r.returnNumber LIKE ? OR c.name LIKE ?)'); params.push(`%${search}%`, `%${search}%`); }
+
+  const whereClause = conditions.join(' AND ');
+  const pageNum = parseInt(page, 10);
+  const limitNum = parseInt(limit, 10);
+  const offset = (pageNum - 1) * limitNum;
+
+  const [countResult] = await pool.query(`SELECT COUNT(*) as cnt FROM return_requests r LEFT JOIN customers c ON r.customer_id = c.id WHERE ${whereClause}`, params);
+  const total = countResult[0].cnt;
+
+  const [returns] = await pool.query(
+    `SELECT r.*, c.name as customer_name, o.orderNumber as order_number
+     FROM return_requests r
+     LEFT JOIN customers c ON r.customer_id = c.id
+     LEFT JOIN orders o ON r.order_id = o.id
+     WHERE ${whereClause} ORDER BY r.created_at DESC LIMIT ? OFFSET ?`,
+    [...params, limitNum, offset]
+  );
+
+  res.status(200).json({ success: true, count: returns.length, total, totalPages: Math.ceil(total / limitNum), currentPage: pageNum, data: returns });
+});
+
+exports.getExchanges = asyncHandler(async (req, res, next) => {
+  const { page = 1, limit = 20, status, sort = '-created_at' } = req.query;
+  const pool = getPool();
+
+  const [custRows] = await pool.query('SELECT id FROM customers WHERE fieldSalesOfficer_id = ?', [req.user.id]);
+  const fsoCustomerIds = custRows.map(r => r.id);
+
+  if (!fsoCustomerIds.length) {
+    return res.status(200).json({ success: true, count: 0, total: 0, totalPages: 0, currentPage: 1, data: [] });
+  }
+
+  const conditions = [`rr.customer_id IN (${fsoCustomerIds.map(() => '?').join(',')})`];
+  const params = [...fsoCustomerIds];
+  if (status) { conditions.push('e.exchange_status = ?'); params.push(status); }
+
+  const whereClause = conditions.join(' AND ');
+  const pageNum = parseInt(page, 10);
+  const limitNum = parseInt(limit, 10);
+  const offset = (pageNum - 1) * limitNum;
+
+  const [countResult] = await pool.query(`SELECT COUNT(*) as cnt FROM exchanges e JOIN return_requests rr ON e.return_request_id = rr.id WHERE ${whereClause}`, params);
+  const total = countResult[0].cnt;
+
+  const [exchanges] = await pool.query(
+    `SELECT e.*, rr.returnNumber as return_number, rr.customer_id, c.name as customer_name
+     FROM exchanges e
+     JOIN return_requests rr ON e.return_request_id = rr.id
+     LEFT JOIN customers c ON rr.customer_id = c.id
+     WHERE ${whereClause} ORDER BY e.created_at DESC LIMIT ? OFFSET ?`,
+    [...params, limitNum, offset]
+  );
+
+  res.status(200).json({ success: true, count: exchanges.length, total, totalPages: Math.ceil(total / limitNum), currentPage: pageNum, data: exchanges });
+});
+
+exports.getRefunds = asyncHandler(async (req, res, next) => {
+  const { page = 1, limit = 20, status, sort = '-created_at' } = req.query;
+  const pool = getPool();
+
+  const [custRows] = await pool.query('SELECT id FROM customers WHERE fieldSalesOfficer_id = ?', [req.user.id]);
+  const fsoCustomerIds = custRows.map(r => r.id);
+
+  if (!fsoCustomerIds.length) {
+    return res.status(200).json({ success: true, count: 0, total: 0, totalPages: 0, currentPage: 1, data: [] });
+  }
+
+  const conditions = [`rf.customer_id IN (${fsoCustomerIds.map(() => '?').join(',')})`];
+  const params = [...fsoCustomerIds];
+  if (status) { conditions.push('rf.refund_status = ?'); params.push(status); }
+
+  const whereClause = conditions.join(' AND ');
+  const pageNum = parseInt(page, 10);
+  const limitNum = parseInt(limit, 10);
+  const offset = (pageNum - 1) * limitNum;
+
+  const [countResult] = await pool.query(`SELECT COUNT(*) as cnt FROM refunds rf WHERE ${whereClause}`, params);
+  const total = countResult[0].cnt;
+
+  const [refunds] = await pool.query(
+    `SELECT rf.*, rf.refund_status as status, c.name as customer_name, o.orderNumber as order_number, rr.returnNumber as return_number
+     FROM refunds rf
+     LEFT JOIN customers c ON rf.customer_id = c.id
+     LEFT JOIN orders o ON rf.order_id = o.id
+     LEFT JOIN return_requests rr ON rf.return_request_id = rr.id
+     WHERE ${whereClause} ORDER BY rf.created_at DESC LIMIT ? OFFSET ?`,
+    [...params, limitNum, offset]
+  );
+
+  res.status(200).json({ success: true, count: refunds.length, total, totalPages: Math.ceil(total / limitNum), currentPage: pageNum, data: refunds });
+});
+
+// ======================== REPORTS ========================
+exports.getReport = asyncHandler(async (req, res, next) => {
+  const fsoId = req.user.id;
+  const pool = getPool();
+  const { startDate, endDate } = req.query;
+
+  let dateFilter = '';
+  const dateParams = [];
+  if (startDate) { dateFilter += ' AND o.created_at >= ?'; dateParams.push(startDate); }
+  if (endDate) { dateFilter += ' AND o.created_at <= ?'; dateParams.push(endDate + ' 23:59:59'); }
+
+  const [overview] = await pool.query(`
+    SELECT
+      COUNT(*) as totalOrders,
+      COALESCE(SUM(total), 0) as totalRevenue,
+      COALESCE(AVG(total), 0) as avgOrderValue,
+      SUM(CASE WHEN status = 'delivered' OR status = 'completed' THEN 1 ELSE 0 END) as deliveredOrders,
+      SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) as cancelledOrders,
+      SUM(CASE WHEN status NOT IN ('delivered','completed','cancelled') THEN 1 ELSE 0 END) as activeOrders,
+      SUM(CASE WHEN paymentStatus = 'paid' THEN 1 ELSE 0 END) as paidOrders
+    FROM orders o WHERE o.fieldSalesOfficer_id = ? ${dateFilter}
+  `, [fsoId, ...dateParams]);
+
+  const [customerStats] = await pool.query(`
+    SELECT COUNT(*) as totalCustomers, SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as activeCustomers
+    FROM customers WHERE fieldSalesOfficer_id = ?
+  `, [fsoId]);
+
+  const [commissionStats] = await pool.query(`
+    SELECT
+      COALESCE(SUM(commissionAmount), 0) as totalEarned,
+      COALESCE(SUM(CASE WHEN status = 'pending' THEN commissionAmount ELSE 0 END), 0) as pendingAmount,
+      COALESCE(SUM(CASE WHEN status = 'paid' THEN commissionAmount ELSE 0 END), 0) as paidAmount,
+      COALESCE(SUM(CASE WHEN status = 'approved' THEN commissionAmount ELSE 0 END), 0) as approvedAmount
+    FROM commissions WHERE fieldSalesOfficer_id = ?
+  `, [fsoId]);
+
+  const [monthly] = await pool.query(`
+    SELECT YEAR(o.created_at) as year, MONTH(o.created_at) as month,
+      COUNT(*) as orders, COALESCE(SUM(o.total), 0) as revenue
+    FROM orders o WHERE o.fieldSalesOfficer_id = ? ${dateFilter}
+    GROUP BY YEAR(o.created_at), MONTH(o.created_at)
+    ORDER BY year ASC, month ASC LIMIT 12
+  `, [fsoId, ...dateParams]);
+
+  const [byStatus] = await pool.query(`
+    SELECT status, COUNT(*) as count, COALESCE(SUM(total), 0) as total
+    FROM orders o WHERE o.fieldSalesOfficer_id = ? ${dateFilter}
+    GROUP BY status
+  `, [fsoId, ...dateParams]);
+
+  const [topProducts] = await pool.query(`
+    SELECT oi.product_id as productId, p.name as product_name, p.sku as product_sku,
+      SUM(oi.quantity) as totalSold, SUM(oi.quantity * oi.price) as totalRevenue
+    FROM order_items oi
+    JOIN orders o ON oi.order_id = o.id
+    LEFT JOIN products p ON oi.product_id = p.id
+    WHERE o.fieldSalesOfficer_id = ? ${dateFilter}
+    GROUP BY oi.product_id, p.name, p.sku
+    ORDER BY totalRevenue DESC LIMIT 10
+  `, [fsoId, ...dateParams]);
+
+  const [recentOrders] = await pool.query(`
+    SELECT o.id, o.orderNumber, o.total, o.status, o.paymentStatus, o.paymentMethod, o.created_at,
+      c.name as customer_name
+    FROM orders o
+    LEFT JOIN customers c ON o.customer_id = c.id
+    WHERE o.fieldSalesOfficer_id = ? ${dateFilter}
+    ORDER BY o.created_at DESC LIMIT 5
+  `, [fsoId, ...dateParams]);
+
+  const [commissionByStatus] = await pool.query(`
+    SELECT status, COUNT(*) as count, COALESCE(SUM(commissionAmount), 0) as totalAmount
+    FROM commissions WHERE fieldSalesOfficer_id = ?
+    GROUP BY status
+  `, [fsoId]);
+
+  res.status(200).json({
+    success: true,
+    data: {
+      overview: overview[0] || { totalOrders: 0, totalRevenue: 0, avgOrderValue: 0, deliveredOrders: 0, cancelledOrders: 0, activeOrders: 0, paidOrders: 0 },
+      customers: customerStats[0] || { totalCustomers: 0, activeCustomers: 0 },
+      commissions: commissionStats[0] || { totalEarned: 0, pendingAmount: 0, paidAmount: 0, approvedAmount: 0 },
+      monthly: monthly || [],
+      byStatus: byStatus || [],
+      topProducts: topProducts || [],
+      recentOrders: recentOrders || [],
+      commissionByStatus: commissionByStatus || [],
+    },
+  });
+});
+
+exports.getReturnsStats = asyncHandler(async (req, res, next) => {
+  const pool = getPool();
+  const [custRows] = await pool.query('SELECT id FROM customers WHERE fieldSalesOfficer_id = ?', [req.user.id]);
+  const fsoCustomerIds = custRows.map(r => r.id);
+
+  if (!fsoCustomerIds.length) {
+    return res.status(200).json({ success: true, data: { totalReturns: 0, pendingReturns: 0, totalExchanges: 0, pendingExchanges: 0, totalRefunds: 0, pendingRefunds: 0 } });
+  }
+
+  const idPlaceholders = fsoCustomerIds.map(() => '?').join(',');
+
+  const [retStats] = await pool.query(`SELECT COUNT(*) as total, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending FROM return_requests WHERE customer_id IN (${idPlaceholders})`, fsoCustomerIds);
+  const [excStats] = await pool.query(`SELECT COUNT(*) as total, SUM(CASE WHEN e.exchange_status = 'pending' THEN 1 ELSE 0 END) as pending FROM exchanges e JOIN return_requests rr ON e.return_request_id = rr.id WHERE rr.customer_id IN (${idPlaceholders})`, fsoCustomerIds);
+  const [refStats] = await pool.query(`SELECT COUNT(*) as total, SUM(CASE WHEN refund_status = 'pending' THEN 1 ELSE 0 END) as pending FROM refunds WHERE customer_id IN (${idPlaceholders})`, fsoCustomerIds);
+
+  res.status(200).json({
+    success: true,
+    data: {
+      totalReturns: retStats[0].total || 0, pendingReturns: retStats[0].pending || 0,
+      totalExchanges: excStats[0].total || 0, pendingExchanges: excStats[0].pending || 0,
+      totalRefunds: refStats[0].total || 0, pendingRefunds: refStats[0].pending || 0,
+    },
+  });
 });

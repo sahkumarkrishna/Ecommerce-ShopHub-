@@ -23,13 +23,14 @@ async function enrichProductsWithVariants(products) {
 }
 
 exports.getProducts = asyncHandler(async (req, res, next) => {
-  const { page = 1, limit = 20, search, category, status, sort = '-created_at', lowStock, featured, brand } = req.query;
+  const { page = 1, limit = 20, search, category, status, approval_status, sort = '-created_at', lowStock, featured, brand } = req.query;
   const conditions = ['owner_id = ?'];
   const params = [req.user.id];
 
   if (search) { conditions.push('(name LIKE ? OR description LIKE ? OR sku LIKE ?)'); params.push(`%${search}%`, `%${search}%`, `%${search}%`); }
   if (category) { conditions.push('category = ?'); params.push(category); }
   if (status) { conditions.push('status = ?'); params.push(status); }
+  if (approval_status) { conditions.push('approval_status = ?'); params.push(approval_status); }
   if (brand) { conditions.push('brand LIKE ?'); params.push(`%${brand}%`); }
   if (featured === 'true') { conditions.push('isFeatured = ?'); params.push(true); }
 
@@ -77,6 +78,9 @@ exports.getProduct = asyncHandler(async (req, res, next) => {
 
 exports.createProduct = asyncHandler(async (req, res, next) => {
   req.body.owner_id = req.user.id;
+  req.body.approval_status = 'pending';
+  if (!req.body.sku) req.body.sku = `SKU-${Date.now()}`;
+  if (!req.body.description) req.body.description = '';
 
   if (req.body.colorVariants && req.body.colorVariants.length > 0) {
     req.body.stock = computeTotalStock(req.body.colorVariants);
@@ -127,6 +131,8 @@ exports.updateProduct = asyncHandler(async (req, res, next) => {
 
   const updateData = { ...req.body };
   delete updateData.colorVariants;
+  updateData.approval_status = 'pending';
+  updateData.approval_note = null;
 
   await Product.update(req.params.id, updateData);
 
@@ -260,13 +266,13 @@ exports.getProductStats = asyncHandler(async (req, res, next) => {
   const [stats] = await pool.query(`
     SELECT
       COUNT(*) as totalProducts,
-      SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as activeProducts,
-      SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END) as draftProducts,
-      SUM(CASE WHEN status = 'inactive' THEN 1 ELSE 0 END) as inactiveProducts,
+      COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END), 0) as activeProducts,
+      COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0) as draftProducts,
+      COALESCE(SUM(CASE WHEN status = 'inactive' THEN 1 ELSE 0 END), 0) as inactiveProducts,
       COALESCE(SUM(stock), 0) as totalStock,
       COALESCE(SUM(stock * price), 0) as totalValue,
-      SUM(CASE WHEN trackInventory = TRUE AND stock <= lowStockThreshold THEN 1 ELSE 0 END) as lowStockCount,
-      SUM(CASE WHEN isFeatured = TRUE THEN 1 ELSE 0 END) as featuredCount
+      COALESCE(SUM(CASE WHEN trackInventory = TRUE AND stock <= lowStockThreshold THEN 1 ELSE 0 END), 0) as lowStockCount,
+      COALESCE(SUM(CASE WHEN isFeatured = TRUE THEN 1 ELSE 0 END), 0) as featuredCount
     FROM products WHERE owner_id = ?
   `, [req.user.id]);
 

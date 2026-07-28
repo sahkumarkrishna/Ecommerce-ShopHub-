@@ -1,0 +1,26 @@
+const { body } = require('express-validator');
+
+exports.sellerValidation = [
+  body('businessName').optional().trim().notEmpty().withMessage('Business name cannot be empty'),
+  body('business_name').optional().trim().notEmpty().withMessage('Business name cannot be empty'),
+  body('ownerName').optional().trim().notEmpty().withMessage('Owner name cannot be empty'),
+  body('owner_name').optional().trim().notEmpty().withMessage('Owner name cannot be empty'),
+  body('email').optional().isEmail().withMessage('Valid email is required'),
+  body('phone').optional().trim().notEmpty().withMessage('Phone cannot be empty'),
+  body('gstNumber').optional().trim(),
+  body('panNumber').optional().trim(),
+  body('businessRegistrationNumber').optional().trim(),
+  body('businessCategory').optional().trim(),
+  body('website').optional().isURL().withMessage('Must be a valid URL'),
+  body('businessDescription').optional().trim(),
+  body('bankAccountNumber').optional().trim(),
+  body('bankIfsc').optional().trim(),
+  body('bankHolderName').optional().trim(),
+  body('bankName').optional().trim(),
+  body('upiId').optional().trim(),
+  body('addressLine1').optional().trim(),
+  body('city').optional().trim(),
+  body('state').optional().trim(),
+  body('postalCode').optional().trim(),
+  body('country').optional().trim(),
+];

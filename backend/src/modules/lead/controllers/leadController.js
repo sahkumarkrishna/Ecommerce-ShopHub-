@@ -47,14 +47,14 @@ exports.createLead = asyncHandler(async (req, res, next) => {
 // @route   GET /api/v1/leads/my
 // @access  Private (FSO)
 exports.getMyLeads = asyncHandler(async (req, res, next) => {
-  const { page = 1, limit = 20, status, priority, search, sort = '-createdAt' } = req.query;
+  const { page = 1, limit = 20, status, priority, search, sort = '-created_at' } = req.query;
 
-  const conditions = ['l.assigned_to = ?'];
+  const conditions = ['l.assignedTo_id = ?'];
   const params = [req.user.id];
   if (status) { conditions.push('l.status = ?'); params.push(status); }
   if (priority) { conditions.push('l.priority = ?'); params.push(priority); }
   if (search) {
-    conditions.push('(l.name LIKE ? OR l.phone LIKE ? OR l.email LIKE ? OR l.company_name LIKE ?)');
+    conditions.push('(l.name LIKE ? OR l.phone LIKE ? OR l.email LIKE ? OR l.companyName LIKE ?)');
     params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
   }
 
@@ -70,9 +70,9 @@ exports.getMyLeads = asyncHandler(async (req, res, next) => {
             t.name as territory_name, t.code as territory_code,
             camp.name as campaign_name
      FROM leads l
-     LEFT JOIN customers c ON l.client = c.id
-     LEFT JOIN territories t ON l.territory = t.id
-     LEFT JOIN campaigns camp ON l.campaign = camp.id
+     LEFT JOIN customers c ON l.client_id = c.id
+     LEFT JOIN territories t ON l.territory_id = t.id
+     LEFT JOIN campaigns camp ON l.campaign_id = camp.id
      ${whereClause}
      ORDER BY l.${orderBy.split(' ')[0]} ${orderBy.split(' ')[1] || 'DESC'}
      LIMIT ? OFFSET ?`,
@@ -86,9 +86,9 @@ exports.getMyLeads = asyncHandler(async (req, res, next) => {
 
   const data = leads.map(l => ({
     ...l,
-    client: l.client ? { _id: l.client, name: l.client_name, email: l.client_email } : null,
-    territory: l.territory ? { _id: l.territory, name: l.territory_name, code: l.territory_code } : null,
-    campaign: l.campaign ? { _id: l.campaign, name: l.campaign_name } : null,
+    client: l.client_id ? { _id: l.client_id, name: l.client_name, email: l.client_email } : null,
+    territory: l.territory_id ? { _id: l.territory_id, name: l.territory_name, code: l.territory_code } : null,
+    campaign: l.campaign_id ? { _id: l.campaign_id, name: l.campaign_name } : null,
   }));
 
   res.status(200).json({
@@ -111,8 +111,8 @@ exports.getAllLeads = asyncHandler(async (req, res, next) => {
   const params = [];
   if (status) { conditions.push('l.status = ?'); params.push(status); }
   if (source) { conditions.push('l.source = ?'); params.push(source); }
-  if (assignedTo) { conditions.push('l.assigned_to = ?'); params.push(assignedTo); }
-  if (client) { conditions.push('l.client = ?'); params.push(client); }
+  if (assignedTo) { conditions.push('l.assignedTo_id = ?'); params.push(assignedTo); }
+  if (client) { conditions.push('l.client_id = ?'); params.push(client); }
   if (priority) { conditions.push('l.priority = ?'); params.push(priority); }
   if (state) { conditions.push('l.state = ?'); params.push(state); }
   if (city) { conditions.push('l.city = ?'); params.push(city); }
@@ -121,7 +121,7 @@ exports.getAllLeads = asyncHandler(async (req, res, next) => {
   if (startDate) { conditions.push('l.created_at >= ?'); params.push(new Date(startDate)); }
   if (endDate) { conditions.push('l.created_at <= ?'); params.push(new Date(endDate)); }
   if (search) {
-    conditions.push('(l.name LIKE ? OR l.phone LIKE ? OR l.email LIKE ? OR l.company_name LIKE ?)');
+    conditions.push('(l.name LIKE ? OR l.phone LIKE ? OR l.email LIKE ? OR l.companyName LIKE ?)');
     params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
   }
 
@@ -138,13 +138,13 @@ exports.getAllLeads = asyncHandler(async (req, res, next) => {
             c.name as client_name, c.email as client_email,
             t.name as territory_name, t.code as territory_code,
             camp.name as campaign_name,
-            o.order_number as converted_order_number, o.total as converted_order_total, o.status as converted_order_status
+            o.orderNumber as converted_order_number, o.total as converted_order_total, o.status as converted_order_status
      FROM leads l
-     LEFT JOIN users fso ON l.assigned_to = fso.id
-     LEFT JOIN customers c ON l.client = c.id
-     LEFT JOIN territories t ON l.territory = t.id
-     LEFT JOIN campaigns camp ON l.campaign = camp.id
-     LEFT JOIN orders o ON l.converted_order = o.id
+     LEFT JOIN users fso ON l.assignedTo_id = fso.id
+     LEFT JOIN customers c ON l.client_id = c.id
+     LEFT JOIN territories t ON l.territory_id = t.id
+     LEFT JOIN campaigns camp ON l.campaign_id = camp.id
+     LEFT JOIN orders o ON l.convertedOrder_id = o.id
      ${whereClause}
      ORDER BY l.${orderBy.split(' ')[0]} ${orderBy.split(' ')[1] || 'DESC'}
      LIMIT ? OFFSET ?`,
@@ -158,11 +158,11 @@ exports.getAllLeads = asyncHandler(async (req, res, next) => {
 
   const data = leads.map(l => ({
     ...l,
-    assignedTo: l.assigned_to ? { _id: l.assigned_to, name: l.fso_name, email: l.fso_email, employeeId: l.fso_employee_id } : null,
-    client: l.client ? { _id: l.client, name: l.client_name, email: l.client_email } : null,
-    territory: l.territory ? { _id: l.territory, name: l.territory_name, code: l.territory_code } : null,
-    campaign: l.campaign ? { _id: l.campaign, name: l.campaign_name } : null,
-    convertedOrder: l.converted_order ? { _id: l.converted_order, orderNumber: l.converted_order_number, total: l.converted_order_total, status: l.converted_order_status } : null,
+    assignedTo: l.assignedTo_id ? { _id: l.assignedTo_id, name: l.fso_name, email: l.fso_email, employeeId: l.fso_employee_id } : null,
+    client: l.client_id ? { _id: l.client_id, name: l.client_name, email: l.client_email } : null,
+    territory: l.territory_id ? { _id: l.territory_id, name: l.territory_name, code: l.territory_code } : null,
+    campaign: l.campaign_id ? { _id: l.campaign_id, name: l.campaign_name } : null,
+    convertedOrder: l.convertedOrder_id ? { _id: l.convertedOrder_id, orderNumber: l.converted_order_number, total: l.converted_order_total, status: l.converted_order_status } : null,
   }));
 
   res.status(200).json({
@@ -187,15 +187,15 @@ exports.getLead = asyncHandler(async (req, res, next) => {
             c.name as client_name, c.email as client_email,
             t.name as territory_name, t.code as territory_code,
             camp.name as campaign_name, camp.type as campaign_type,
-            o.order_number as converted_order_number, o.total as converted_order_total,
+            o.orderNumber as converted_order_number, o.total as converted_order_total,
             o.status as converted_order_status, o.items as converted_order_items
      FROM leads l
-     LEFT JOIN users fso ON l.assigned_to = fso.id
-     LEFT JOIN users ab ON l.assigned_by = ab.id
-     LEFT JOIN customers c ON l.client = c.id
-     LEFT JOIN territories t ON l.territory = t.id
-     LEFT JOIN campaigns camp ON l.campaign = camp.id
-     LEFT JOIN orders o ON l.converted_order = o.id
+     LEFT JOIN users fso ON l.assignedTo_id = fso.id
+     LEFT JOIN users ab ON l.assignedBy_id = ab.id
+     LEFT JOIN customers c ON l.client_id = c.id
+     LEFT JOIN territories t ON l.territory_id = t.id
+     LEFT JOIN campaigns camp ON l.campaign_id = camp.id
+     LEFT JOIN orders o ON l.convertedOrder_id = o.id
      WHERE l.id = ?`,
     [req.params.id]
   );
@@ -205,14 +205,14 @@ exports.getLead = asyncHandler(async (req, res, next) => {
     return next(new ErrorResponse('Lead not found', 404));
   }
 
-  lead.assignedTo = lead.assigned_to ? { _id: lead.assigned_to, name: lead.fso_name, email: lead.fso_email, employeeId: lead.fso_employee_id, phone: lead.fso_phone } : null;
-  lead.assignedBy = lead.assigned_by ? { _id: lead.assigned_by, name: lead.assigned_by_name, email: lead.assigned_by_email } : null;
-  lead.client = lead.client ? { _id: lead.client, name: lead.client_name, email: lead.client_email } : null;
-  lead.territory = lead.territory ? { _id: lead.territory, name: lead.territory_name, code: lead.territory_code } : null;
-  lead.campaign = lead.campaign ? { _id: lead.campaign, name: lead.campaign_name, type: lead.campaign_type } : null;
-  lead.convertedOrder = lead.converted_order ? { _id: lead.converted_order, orderNumber: lead.converted_order_number, total: lead.converted_order_total, status: lead.converted_order_status, items: lead.converted_order_items } : null;
+  lead.assignedTo = lead.assignedTo_id ? { _id: lead.assignedTo_id, name: lead.fso_name, email: lead.fso_email, employeeId: lead.fso_employee_id, phone: lead.fso_phone } : null;
+  lead.assignedBy = lead.assignedBy_id ? { _id: lead.assignedBy_id, name: lead.assigned_by_name, email: lead.assigned_by_email } : null;
+  lead.client = lead.client_id ? { _id: lead.client_id, name: lead.client_name, email: lead.client_email } : null;
+  lead.territory = lead.territory_id ? { _id: lead.territory_id, name: lead.territory_name, code: lead.territory_code } : null;
+  lead.campaign = lead.campaign_id ? { _id: lead.campaign_id, name: lead.campaign_name, type: lead.campaign_type } : null;
+  lead.convertedOrder = lead.convertedOrder_id ? { _id: lead.convertedOrder_id, orderNumber: lead.converted_order_number, total: lead.converted_order_total, status: lead.converted_order_status, items: lead.converted_order_items } : null;
 
-  const isOwner = lead.assigned_to && lead.assigned_to.toString() === req.user.id.toString();
+  const isOwner = lead.assignedTo_id && lead.assignedTo_id.toString() === req.user.id.toString();
   const isClient = lead.client_id && lead.client_id.toString() === req.user.id.toString();
   const isAdmin = ['super_admin', 'admin'].includes(req.user.role);
 
@@ -234,7 +234,7 @@ exports.updateLeadStatus = asyncHandler(async (req, res, next) => {
     return next(new ErrorResponse('Lead not found', 404));
   }
 
-  const isOwner = lead.assigned_to && lead.assigned_to.toString() === req.user.id.toString();
+  const isOwner = lead.assignedTo_id && lead.assignedTo_id.toString() === req.user.id.toString();
   const isAdmin = ['super_admin', 'admin'].includes(req.user.role);
 
   if (!isOwner && !isAdmin) {
@@ -305,7 +305,7 @@ exports.distributeLeads = asyncHandler(async (req, res, next) => {
     leadsToDistribute = rows;
   } else {
     const [rows] = await pool.query(
-      "SELECT * FROM leads WHERE status = 'new' AND assigned_to IS NULL"
+      "SELECT * FROM leads WHERE status = 'new' AND assignedTo_id IS NULL"
     );
     leadsToDistribute = rows;
   }
@@ -358,7 +358,7 @@ exports.distributeLeads = asyncHandler(async (req, res, next) => {
 
       if (matchesTerritory || territoryId) {
         await Lead.update(lead.id, {
-          assigned_to: assigned.fso.id,
+          assignedTo_id: assigned.fso.id,
           assigned_by: req.user.id,
           assigned_at: new Date(),
           status: 'assigned',
@@ -380,7 +380,7 @@ exports.distributeLeads = asyncHandler(async (req, res, next) => {
 
       if (matchedFSO) {
         await Lead.update(lead.id, {
-          assigned_to: matchedFSO.fso.id,
+          assignedTo_id: matchedFSO.fso.id,
           assigned_by: req.user.id,
           assigned_at: new Date(),
           status: 'assigned',
@@ -400,7 +400,7 @@ exports.distributeLeads = asyncHandler(async (req, res, next) => {
     const fsoLoadCounts = {};
     for (const fso of activeFSOs) {
       const [countResult] = await pool.query(
-        "SELECT COUNT(*) as count FROM leads WHERE assigned_to = ? AND status IN ('assigned', 'contacted', 'qualified', 'proposal', 'negotiation')",
+        "SELECT COUNT(*) as count FROM leads WHERE assignedTo_id = ? AND status IN ('assigned', 'contacted', 'qualified', 'proposal', 'negotiation')",
         [fso.fso.id]
       );
       fsoLoadCounts[fso.fso.id.toString()] = countResult[0].count;
@@ -416,7 +416,7 @@ exports.distributeLeads = asyncHandler(async (req, res, next) => {
 
       const leastLoaded = eligibleFSOs[0];
       await Lead.update(lead.id, {
-        assigned_to: leastLoaded.fso.id,
+        assignedTo_id: leastLoaded.fso.id,
         assigned_by: req.user.id,
         assigned_at: new Date(),
         status: 'assigned',
@@ -500,7 +500,7 @@ exports.convertLead = asyncHandler(async (req, res, next) => {
     return next(new ErrorResponse('Lead must be in negotiation, qualified, or proposal status to convert', 400));
   }
 
-  const isOwner = lead.assigned_to && lead.assigned_to.toString() === req.user.id.toString();
+  const isOwner = lead.assignedTo_id && lead.assignedTo_id.toString() === req.user.id.toString();
   const isAdmin = ['super_admin', 'admin'].includes(req.user.role);
 
   if (!isOwner && !isAdmin) {
@@ -517,12 +517,12 @@ exports.convertLead = asyncHandler(async (req, res, next) => {
       name: lead.name,
       phone: lead.phone,
       email: lead.email,
-      companyName: lead.company_name,
+      companyName: lead.companyName,
       type: 'retail',
       tier: 'bronze',
       source: lead.source,
-      client: lead.client,
-      fieldSalesOfficer: lead.assigned_to,
+      client: lead.client_id,
+      fieldSalesOfficer: lead.assignedTo_id,
       status: 'active',
       notes: lead.notes ? (typeof lead.notes === 'string' ? JSON.parse(lead.notes) : lead.notes).map(n => ({
         content: n.content,
@@ -534,8 +534,8 @@ exports.convertLead = asyncHandler(async (req, res, next) => {
     });
   } else {
     const updateData = {};
-    updateData.fieldSalesOfficer = lead.assigned_to || customer.fieldSalesOfficer || customer.field_sales_officer;
-    updateData.client = lead.client || customer.client;
+    updateData.fieldSalesOfficer = lead.assignedTo_id || customer.fieldSalesOfficer || customer.field_sales_officer;
+    updateData.client = lead.client_id || customer.client;
     updateData.status = 'active';
     if (lead.tags && lead.tags.length > 0) {
       const existingTags = typeof customer.tags === 'string' ? JSON.parse(customer.tags) : (customer.tags || []);
@@ -573,8 +573,8 @@ exports.convertLead = asyncHandler(async (req, res, next) => {
     order = await Order.create({
       orderNumber: `${prefix}${seq.toString().padStart(4, '0')}`,
       customer: customer.id,
-      client: lead.client,
-      fieldSalesOfficer: lead.assigned_to,
+      client: lead.client_id,
+      fieldSalesOfficer: lead.assignedTo_id,
       items,
       subtotal: subtotal || total,
       discount: discount || 0,
@@ -596,9 +596,9 @@ exports.convertLead = asyncHandler(async (req, res, next) => {
     client: customer.id,
   });
 
-  if (lead.assigned_to) {
+  if (lead.assignedTo_id) {
     await Notification.create({
-      recipient: lead.assigned_to,
+      recipient: lead.assignedTo_id,
       sender: req.user.id,
       type: 'system',
       title: 'Lead Converted',
@@ -624,7 +624,7 @@ exports.convertLead = asyncHandler(async (req, res, next) => {
 // @access  Private (Admin, FSO)
 exports.getLeadStats = asyncHandler(async (req, res, next) => {
   const pool = getPool();
-  const matchCondition = req.user.role === 'field_sales_officer' ? 'WHERE assigned_to = ?' : 'WHERE 1=1';
+  const matchCondition = req.user.role === 'field_sales_officer' ? 'WHERE assignedTo_id = ?' : 'WHERE 1=1';
   const matchParams = req.user.role === 'field_sales_officer' ? [req.user.id] : [];
 
   const [statusCounts] = await pool.query(
@@ -641,8 +641,8 @@ exports.getLeadStats = asyncHandler(async (req, res, next) => {
     `SELECT
        COUNT(*) as totalLeads,
        IFNULL(AVG(score), 0) as avgScore,
-       IFNULL(SUM(estimated_value), 0) as totalEstimatedValue,
-       IFNULL(SUM(converted_value), 0) as totalConvertedValue,
+       IFNULL(SUM(estimatedValue), 0) as totalEstimatedValue,
+       IFNULL(SUM(convertedValue), 0) as totalConvertedValue,
        SUM(CASE WHEN status = 'converted' THEN 1 ELSE 0 END) as convertedCount,
        SUM(CASE WHEN status = 'lost' THEN 1 ELSE 0 END) as lostCount,
        SUM(CASE WHEN status IN ('new', 'assigned', 'contacted', 'qualified', 'proposal', 'negotiation') THEN 1 ELSE 0 END) as activeCount
@@ -654,7 +654,7 @@ exports.getLeadStats = asyncHandler(async (req, res, next) => {
     `SELECT YEAR(created_at) as year, MONTH(created_at) as month,
             COUNT(*) as count,
             SUM(CASE WHEN status = 'converted' THEN 1 ELSE 0 END) as converted,
-            IFNULL(SUM(converted_value), 0) as value
+            IFNULL(SUM(convertedValue), 0) as value
      FROM leads ${matchCondition}
      GROUP BY YEAR(created_at), MONTH(created_at)
      ORDER BY year ASC, month ASC
@@ -675,7 +675,7 @@ exports.getLeadStats = asyncHandler(async (req, res, next) => {
   overview.conversionRate = overview.totalLeads > 0
     ? parseFloat(((overview.convertedCount / overview.totalLeads) * 100).toFixed(2))
     : 0;
-  overview.avgScore = parseFloat((overview.avgScore || 0).toFixed(1));
+  overview.avgScore = Number(Number(overview.avgScore || 0).toFixed(1));
 
   res.status(200).json({
     success: true,
@@ -693,7 +693,7 @@ exports.getLeadStats = asyncHandler(async (req, res, next) => {
 // @access  Private (Admin, FSO)
 exports.getLeadFunnel = asyncHandler(async (req, res, next) => {
   const pool = getPool();
-  const matchCondition = req.user.role === 'field_sales_officer' ? 'WHERE assigned_to = ?' : 'WHERE 1=1';
+  const matchCondition = req.user.role === 'field_sales_officer' ? 'WHERE assignedTo_id = ?' : 'WHERE 1=1';
   const matchParams = req.user.role === 'field_sales_officer' ? [req.user.id] : [];
 
   const funnelStages = ['new', 'assigned', 'contacted', 'qualified', 'proposal', 'negotiation', 'converted'];
@@ -731,7 +731,7 @@ exports.getLeadFunnel = asyncHandler(async (req, res, next) => {
   });
 
   const avgTimeCondition = req.user.role === 'field_sales_officer'
-    ? "WHERE status = 'converted' AND assigned_to = ?"
+    ? "WHERE status = 'converted' AND assignedTo_id = ?"
     : "WHERE status = 'converted'";
   const avgTimeParams = req.user.role === 'field_sales_officer' ? [req.user.id] : [];
 

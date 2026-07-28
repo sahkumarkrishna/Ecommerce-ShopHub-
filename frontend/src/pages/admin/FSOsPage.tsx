@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { api } from "@/lib/api"
 import { toast } from "@/hooks/use-toast"
-import { Plus, Eye, Pencil, Trash2, Search, Truck } from "lucide-react"
+import { Eye, Pencil, Trash2, Search, Truck } from "lucide-react"
 
 const LABEL = "block text-sm font-medium text-gray-700 mb-1"
 const INPUT = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"

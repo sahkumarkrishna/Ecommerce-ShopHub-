@@ -1,4 +1,5 @@
 import { useSyncExternalStore, useCallback } from "react"
+import { api } from "@/lib/api"
 
 export interface CartItem {
   id: string
@@ -45,35 +46,55 @@ function getSnapshot() {
 export function useCart() {
   const list = useSyncExternalStore(subscribe, getSnapshot)
 
-  const addItem = useCallback((item: Omit<CartItem, "quantity">) => {
+  const addItem = useCallback(async (item: Omit<CartItem, "quantity">, quantity: number = 1) => {
     const existing = items.find((i) => i.id === item.id)
     if (existing) {
       items = items.map((i) =>
-        i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i
+        i.id === item.id ? { ...i, quantity: i.quantity + quantity } : i
       )
     } else {
-      items = [...items, { ...item, quantity: 1 }]
+      items = [...items, { ...item, quantity }]
     }
     emit()
+    try {
+      await api.addToCart({ productId: Number(item.id), quantity })
+    } catch { /* local-only fallback */ }
   }, [])
 
-  const removeItem = useCallback((id: string) => {
+  const removeItem = useCallback(async (id: string) => {
     items = items.filter((i) => i.id !== id)
     emit()
+    try {
+      const res: any = await api.getCart()
+      const cartItems = res?.data?.items ?? (Array.isArray(res?.data) ? res.data : [])
+      const serverItem = cartItems.find((ci: any) => String(ci.product_id) === String(id) || String(ci.id) === String(id))
+      if (serverItem) {
+        await api.removeFromCart(serverItem.id)
+      }
+    } catch { /* ignore */ }
   }, [])
 
-  const updateQuantity = useCallback((id: string, quantity: number) => {
+  const updateQuantity = useCallback(async (id: string, quantity: number) => {
     if (quantity <= 0) {
       items = items.filter((i) => i.id !== id)
     } else {
       items = items.map((i) => (i.id === id ? { ...i, quantity } : i))
     }
     emit()
+    try {
+      const res: any = await api.getCart()
+      const cartItems = res?.data?.items ?? (Array.isArray(res?.data) ? res.data : [])
+      const serverItem = cartItems.find((ci: any) => String(ci.product_id) === String(id) || String(ci.id) === String(id))
+      if (serverItem) {
+        await api.updateCartItem(serverItem.id, { quantity })
+      }
+    } catch { /* ignore */ }
   }, [])
 
-  const clearCart = useCallback(() => {
+  const clearCart = useCallback(async () => {
     items = []
     emit()
+    try { await api.clearCart() } catch { /* ignore */ }
   }, [])
 
   const cartCount = list.reduce((sum, i) => sum + i.quantity, 0)

@@ -10,26 +10,32 @@ const LABEL = "block text-sm font-medium text-gray-700 mb-1"
 
 interface SettingsData {
   id?: number
-  platformName?: string
+  siteName?: string
+  siteDescription?: string
   contactEmail?: string
   contactPhone?: string
-  defaultCommissionRate?: number
-  minOrderAmount?: number
-  maxDiscount?: number
+  address?: string
   currency?: string
   taxRate?: number
-  shippingCharge?: number
-  freeShippingMin?: number
-  maintenanceMode?: boolean
-  allowRegistration?: boolean
+  shippingCost?: number
+  freeShippingThreshold?: number
+  minOrderAmount?: number
+  maxOrderAmount?: number
+  defaultCommissionRate?: number
+  minPayoutAmount?: number
+  payoutSchedule?: string
   emailNotifications?: boolean
   smsNotifications?: boolean
+  maintenanceMode?: boolean
+  maintenanceMessage?: string
+  logo?: string
+  favicon?: string
 }
 
 const FALLBACK: SettingsData = {
-  platformName: "SalesHub", contactEmail: "admin@saleshub.com", contactPhone: "+91 1800-123-4567",
-  defaultCommissionRate: 5, minOrderAmount: 500, maxDiscount: 30, currency: "INR", taxRate: 18,
-  shippingCharge: 99, freeShippingMin: 2000, maintenanceMode: false, allowRegistration: true,
+  siteName: "Sales Connect Portal", contactEmail: "admin@saleshub.com", contactPhone: "+91 1800-123-4567",
+  defaultCommissionRate: 5, minOrderAmount: 500, maxOrderAmount: 100000, currency: "INR", taxRate: 18,
+  shippingCost: 99, freeShippingThreshold: 2000, maintenanceMode: false,
   emailNotifications: true, smsNotifications: false,
 }
 
@@ -77,10 +83,11 @@ export default function SettingsPage() {
         <CardHeader><CardTitle className="flex items-center gap-2"><Settings className="size-4 text-primary" /> Platform Settings</CardTitle></CardHeader>
         <CardContent>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div><label className={LABEL}>Platform Name</label><Input value={settings.platformName || ""} onChange={(e) => setSettings({ ...settings, platformName: e.target.value })} /></div>
+            <div><label className={LABEL}>Platform Name</label><Input value={settings.siteName || ""} onChange={(e) => setSettings({ ...settings, siteName: e.target.value })} /></div>
             <div><label className={LABEL}>Currency</label><Input value={settings.currency || "INR"} onChange={(e) => setSettings({ ...settings, currency: e.target.value })} /></div>
             <div><label className={LABEL}>Contact Email</label><Input type="email" value={settings.contactEmail || ""} onChange={(e) => setSettings({ ...settings, contactEmail: e.target.value })} /></div>
             <div><label className={LABEL}>Contact Phone</label><Input value={settings.contactPhone || ""} onChange={(e) => setSettings({ ...settings, contactPhone: e.target.value })} /></div>
+            <div className="sm:col-span-2"><label className={LABEL}>Address</label><Input value={settings.address || ""} onChange={(e) => setSettings({ ...settings, address: e.target.value })} /></div>
           </div>
         </CardContent>
       </Card>
@@ -91,10 +98,10 @@ export default function SettingsPage() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div><label className={LABEL}>Default Commission Rate (%)</label><Input type="number" value={String(settings.defaultCommissionRate || 0)} onChange={(e) => setSettings({ ...settings, defaultCommissionRate: Number(e.target.value) })} /></div>
             <div><label className={LABEL}>Min Order Amount</label><Input type="number" value={String(settings.minOrderAmount || 0)} onChange={(e) => setSettings({ ...settings, minOrderAmount: Number(e.target.value) })} /></div>
-            <div><label className={LABEL}>Max Discount (%)</label><Input type="number" value={String(settings.maxDiscount || 0)} onChange={(e) => setSettings({ ...settings, maxDiscount: Number(e.target.value) })} /></div>
+            <div><label className={LABEL}>Max Order Amount</label><Input type="number" value={String(settings.maxOrderAmount || 0)} onChange={(e) => setSettings({ ...settings, maxOrderAmount: Number(e.target.value) })} /></div>
             <div><label className={LABEL}>Tax Rate (%)</label><Input type="number" value={String(settings.taxRate || 0)} onChange={(e) => setSettings({ ...settings, taxRate: Number(e.target.value) })} /></div>
-            <div><label className={LABEL}>Shipping Charge</label><Input type="number" value={String(settings.shippingCharge || 0)} onChange={(e) => setSettings({ ...settings, shippingCharge: Number(e.target.value) })} /></div>
-            <div><label className={LABEL}>Free Shipping Min</label><Input type="number" value={String(settings.freeShippingMin || 0)} onChange={(e) => setSettings({ ...settings, freeShippingMin: Number(e.target.value) })} /></div>
+            <div><label className={LABEL}>Shipping Cost</label><Input type="number" value={String(settings.shippingCost || 0)} onChange={(e) => setSettings({ ...settings, shippingCost: Number(e.target.value) })} /></div>
+            <div><label className={LABEL}>Free Shipping Threshold</label><Input type="number" value={String(settings.freeShippingThreshold || 0)} onChange={(e) => setSettings({ ...settings, freeShippingThreshold: Number(e.target.value) })} /></div>
           </div>
         </CardContent>
       </Card>
@@ -105,7 +112,6 @@ export default function SettingsPage() {
           <div className="space-y-4">
             {([
               ["maintenanceMode", "Maintenance Mode", "Temporarily disable public access"],
-              ["allowRegistration", "Allow Registration", "Allow new user sign-ups"],
               ["emailNotifications", "Email Notifications", "Send email notifications for events"],
               ["smsNotifications", "SMS Notifications", "Send SMS notifications for events"],
             ] as const).map(([key, label, desc]) => (

@@ -71,8 +71,11 @@ export default function StatusBadge({ status, className }: StatusBadgeProps) {
   )
 }
 
-export function formatCurrency(amount: number): string {
-  return `₹${amount.toLocaleString("en-IN")}`
+export function formatCurrency(amount: number | string | null | undefined): string {
+  if (amount == null) return "₹0"
+  const num = typeof amount === 'string' ? parseFloat(amount) || 0 : amount
+  if (isNaN(num)) return "₹0"
+  return `₹${num.toLocaleString("en-IN")}`
 }
 
 export function formatDate(date: string): string {

@@ -1,39 +1,30 @@
 import { useState, useRef, useEffect, useMemo } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import {
-  FiShoppingCart,
   FiUser,
   FiSearch,
-  FiMenu,
   FiChevronDown,
-  FiHeart,
   FiLogIn,
-  FiPackage,
   FiClock,
   FiTrendingUp,
   FiX,
   FiLogOut,
-  FiUserCheck,
+  FiGrid,
+  FiShoppingCart,
+  FiHeart,
+  FiHome,
 } from "react-icons/fi"
-import { Input } from "@/components/ui/input"
-import { Badge } from "@/components/ui/badge"
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { categories, products } from "@/data/products"
+import { type Product, type Category, mapApiProduct } from "@/data/products"
+import { api } from "@/lib/api"
+import { useAuth } from "@/contexts/AuthContext"
 import { useCart } from "@/hooks/use-cart"
 import { useWishlist } from "@/hooks/use-wishlist"
-import { useAuth } from "@/contexts/AuthContext"
 
 const popularSearches = [
   "Headphones", "Smartphones", "T-Shirts", "Shoes", "Watches",
@@ -65,43 +56,41 @@ function removeRecentSearch(q: string) {
 export default function Navbar() {
   const [search, setSearch] = useState("")
   const [showSuggestions, setShowSuggestions] = useState(false)
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [recentSearches, setRecentSearches] = useState(getRecentSearches)
+  const [navProducts, setNavProducts] = useState<Product[]>([])
+  const [navCategories, setNavCategories] = useState<Category[]>([])
   const searchRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
+  const { user, logout } = useAuth()
   const { cartCount } = useCart()
   const { wishlistCount } = useWishlist()
-  const prevCartCount = useRef(cartCount)
-  const prevWishCount = useRef(wishlistCount)
-  const [cartBounce, setCartBounce] = useState(false)
-  const [wishBounce, setWishBounce] = useState(false)
-  const { user, logout } = useAuth()
+
+  const dashboardPath = user ? `/${user.role === "field_sales_officer" ? "field_sales_officer" : user.role}/dashboard` : null
 
   useEffect(() => {
-    if (cartCount > prevCartCount.current) {
-      setCartBounce(true)
-      const t = setTimeout(() => setCartBounce(false), 400)
-      prevCartCount.current = cartCount
-      return () => clearTimeout(t)
-    }
-    prevCartCount.current = cartCount
-  }, [cartCount])
-
-  useEffect(() => {
-    if (wishlistCount > prevWishCount.current) {
-      setWishBounce(true)
-      const t = setTimeout(() => setWishBounce(false), 400)
-      prevWishCount.current = wishlistCount
-      return () => clearTimeout(t)
-    }
-    prevWishCount.current = wishlistCount
-  }, [wishlistCount])
+    let cancelled = false
+    Promise.allSettled([
+      api.getPublicProducts("limit=100"),
+      api.getPublicCategories(),
+    ]).then(([pRes, cRes]) => {
+      if (cancelled) return
+      if (pRes.status === "fulfilled") {
+        const d = (pRes.value as any)?.data
+        if (d) setNavProducts(d.map(mapApiProduct))
+      }
+      if (cRes.status === "fulfilled") {
+        const d = (cRes.value as any)?.data
+        if (d) setNavCategories(d.map((c: any) => ({ id: c.id, name: c.name, icon: c.icon, color: c.color })))
+      }
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
 
   const suggestions = useMemo(() => {
     if (!search.trim()) return []
     const q = search.toLowerCase()
-    return products
+    return navProducts
       .filter(
         (p) =>
           p.name.toLowerCase().includes(q) ||
@@ -126,7 +115,7 @@ export default function Navbar() {
     if (query) {
       saveRecentSearch(query)
       setRecentSearches(getRecentSearches())
-      navigate(`/shop?q=${encodeURIComponent(query)}`)
+      navigate(`/?q=${encodeURIComponent(query)}`)
       setSearch("")
       setShowSuggestions(false)
     }
@@ -138,187 +127,70 @@ export default function Navbar() {
   }
 
   return (
+    <>
     <header className="sticky top-0 z-50">
-      {/* Top Strip */}
-      <div className="bg-emerald-50 text-[10px] text-gray-600">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-3 py-1.5 sm:px-4">
-          <div className="flex items-center gap-2 sm:gap-4">
-            <span className="hidden sm:inline">Seller Portal</span>
-            <span className="hidden sm:inline">|</span>
-            <span>Download App</span>
-          </div>
-          <div className="flex items-center gap-2 sm:gap-4">
-            <span className="hidden sm:inline">Customer Care</span>
-            <span className="hidden sm:inline">|</span>
-            <span className="font-semibold text-[#059669]">Track Order</span>
-          </div>
-        </div>
-      </div>
-
       {/* Main Navbar */}
-      <div className="bg-white shadow-md shadow-gray-200/60">
-        <div className="mx-auto flex h-14 items-center gap-2 px-3 sm:h-16 sm:gap-4 sm:px-4 md:max-w-7xl">
-          {/* Hamburger */}
-          <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-            <SheetTrigger
-              render={
-                <button className="flex shrink-0 items-center justify-center rounded-lg p-2 text-gray-600 transition-colors hover:bg-emerald-50 hover:text-[#059669] lg:hidden" />
-              }
-            >
-              <FiMenu className="size-5 sm:size-6" />
-            </SheetTrigger>
-            <SheetContent side="left" className="w-72 border-r-gray-100 bg-white p-0">
-              <SheetHeader className="border-b border-gray-100 bg-gradient-to-br from-[#059669] to-[#10b981] px-4 py-4">
-                <SheetTitle className="text-left text-lg font-bold text-white">Menu</SheetTitle>
-              </SheetHeader>
-              <div className="flex flex-col">
-                {user ? (
-                  <div className="border-b border-gray-100 px-4 py-3.5">
-                    <p className="text-sm font-semibold text-gray-800">{user.name}</p>
-                    <p className="text-xs text-gray-400">{user.email}</p>
-                    <button
-                      className="mt-2 flex items-center gap-2 text-sm text-red-500"
-                      onClick={() => { logout(); navigate("/"); setMobileMenuOpen(false); }}
-                    >
-                      <FiLogOut className="size-4" />
-                      Logout
-                    </button>
-                  </div>
-                ) : (
-                  <Link
-                    to="/login"
-                    className="flex items-center gap-3 border-b border-gray-100 px-4 py-3.5 text-sm font-medium text-gray-700 transition-colors hover:bg-emerald-50 hover:text-[#059669]"
-                    onClick={() => setMobileMenuOpen(false)}
-                  >
-                    <FiUser className="size-4" />
-                    Login / Sign Up
-                  </Link>
-                )}
-                <div className="border-b border-gray-100 px-4 py-3">
-                  <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-gray-400">Categories</p>
-                  {categories.map((cat) => (
-                    <Link
-                      key={cat.id}
-                      to={`/categories/${cat.name.toLowerCase().replace(/ & /g, "-")}`}
-                      className="flex items-center gap-2.5 py-2.5 text-sm text-gray-600 transition-colors hover:text-[#059669]"
-                      onClick={() => setMobileMenuOpen(false)}
-                    >
-                      <span className="text-base">{cat.icon}</span>
-                      {cat.name}
-                    </Link>
-                  ))}
-                </div>
-                <Link
-                  to="/categories"
-                  className="border-b border-gray-100 px-4 py-3.5 text-sm font-medium text-gray-700 transition-colors hover:bg-emerald-50 hover:text-[#059669]"
-                  onClick={() => setMobileMenuOpen(false)}
-                >
-                  All Categories
-                </Link>
-              </div>
-            </SheetContent>
-          </Sheet>
-
+      <div className="border-b border-gray-100 bg-white">
+        <div className="mx-auto flex h-16 items-center justify-between gap-8 px-4 lg:h-[68px] lg:px-6 xl:max-w-[1400px]">
           {/* Logo */}
-          <Link to="/" className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <div className="flex size-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#059669] to-[#10b981] text-xs font-black text-white shadow-md shadow-emerald-200 sm:size-9 sm:text-sm">
+          <Link to="/" className="group flex shrink-0 items-center gap-2.5">
+            <div className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 via-emerald-500 to-teal-500 text-sm font-black text-white shadow-lg shadow-emerald-200/60 transition-shadow group-hover:shadow-emerald-300/80 lg:size-11">
               S
             </div>
-            <div className="hidden min-w-0 sm:block">
-              <span className="text-base font-extrabold leading-none text-gray-900 sm:text-lg">
-                Shop<span className="text-[#10b981]">Hub</span>
+            <div className="min-w-0 sm:block">
+              <span className="text-xl font-extrabold leading-none tracking-tight text-gray-900">
+                Shop<span className="bg-gradient-to-r from-emerald-600 to-teal-500 bg-clip-text text-transparent">Hub</span>
               </span>
-              <p className="text-[8px] font-medium uppercase tracking-widest text-gray-400 sm:text-[9px]">
+              <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-gray-400">
                 Best Deals Online
               </p>
             </div>
           </Link>
 
-          {/* Mobile Left Icons (login, wishlist, cart) */}
-          <div className="flex shrink-0 items-center gap-0.5 sm:hidden">
-            {!user && (
-              <Link
-                to="/login"
-                className="flex items-center rounded-lg p-2 text-gray-600 transition-colors hover:bg-emerald-50 hover:text-[#059669]"
-              >
-                <FiUser className="size-4" />
-              </Link>
-            )}
-            <Link
-              to="/wishlist"
-              className="relative flex items-center rounded-lg p-2 text-gray-500 transition-colors hover:bg-red-50 hover:text-[#e53935]"
-            >
-              <FiHeart className="size-4" />
-              {wishlistCount > 0 && (
-                <Badge className={`absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-gradient-to-br from-[#e53935] to-[#ff6161] p-0 text-[9px] font-bold text-white shadow-md shadow-red-200 transition-transform duration-200 ${wishBounce ? "scale-150" : ""}`}>
-                  {wishlistCount > 9 ? "9+" : wishlistCount}
-                </Badge>
-              )}
-            </Link>
-            <Link
-              to="/cart"
-              className="relative flex items-center rounded-lg p-2 text-gray-600 transition-colors hover:bg-emerald-50 hover:text-[#059669]"
-            >
-              <FiShoppingCart className="size-4" />
-              {cartCount > 0 && (
-                <Badge className={`absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-gradient-to-br from-[#059669] to-[#10b981] p-0 text-[9px] font-bold text-white shadow-md shadow-emerald-200 transition-transform duration-200 ${cartBounce ? "scale-150" : ""}`}>
-                  {cartCount > 9 ? "9+" : cartCount}
-                </Badge>
-              )}
-            </Link>
-          </div>
-
-          {/* Search Bar with Suggestions */}
-          <div ref={searchRef} className="mx-auto hidden w-full max-w-sm flex-1 sm:block lg:max-w-md">
+          {/* Desktop Search Bar - centered */}
+          <div ref={searchRef} className="relative hidden w-full max-w-2xl flex-1 md:block">
             <div className="relative">
               <form onSubmit={(e) => { e.preventDefault(); handleSearchSubmit() }}>
-                <FiSearch className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
-                <Input
-                  ref={inputRef}
-                  type="text"
-                  placeholder="Search for Products, Brands and More"
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value)
-                    setShowSuggestions(true)
-                  }}
-                  onFocus={() => setShowSuggestions(true)}
-                  className="h-9 w-full rounded-full border-gray-200 bg-gray-50 pl-10 pr-4 text-sm text-gray-800 placeholder:text-gray-400 focus-visible:border-[#10b981] focus-visible:ring-1 focus-visible:ring-[#10b981] sm:h-10"
-                />
+                <div className="group relative">
+                  <FiSearch className="absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-gray-400 transition-colors group-focus-within:text-emerald-500" />
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    placeholder="Search for products, brands and more..."
+                    value={search}
+                    onChange={(e) => { setSearch(e.target.value); setShowSuggestions(true) }}
+                    onFocus={() => setShowSuggestions(true)}
+                    className="h-11 w-full rounded-2xl border border-gray-200 bg-gray-50/80 pl-11 pr-4 text-[13px] text-gray-800 placeholder:text-gray-400 transition-all duration-200 hover:border-gray-300 hover:bg-white focus:border-emerald-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                  />
+                </div>
               </form>
 
-              {/* Suggestions Dropdown */}
+              {/* Desktop Suggestions Dropdown */}
               {showSuggestions && (
-                <div className="absolute left-0 top-full z-50 mt-1 w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xl shadow-gray-200/50">
+                <div className="absolute left-0 top-full z-50 mt-2 w-full overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-2xl shadow-gray-200/60">
                   {search.trim() ? (
                     <>
-                      {/* Product Suggestions */}
                       {suggestions.length > 0 && (
-                        <div className="border-b border-gray-100">
-                          <p className="px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-gray-400">Products</p>
+                        <div className="border-b border-gray-50">
+                          <p className="px-5 pt-4 pb-2 text-[10px] font-bold uppercase tracking-[0.15em] text-gray-400">Products</p>
                           {suggestions.map((p) => (
                             <Link
                               key={p.id}
                               to={`/product/${p.id}`}
-                              className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-gray-50"
-                              onClick={() => {
-                                saveRecentSearch(p.name)
-                                setShowSuggestions(false)
-                                setSearch("")
-                              }}
+                              className="flex items-center gap-3.5 px-5 py-3 transition-colors hover:bg-gray-50/80"
+                              onClick={() => { saveRecentSearch(p.name); setShowSuggestions(false); setSearch("") }}
                             >
-                              <img src={p.image} alt="" className="size-10 rounded-sm bg-gray-50 object-contain p-0.5" />
+                              <img src={p.image} alt="" className="size-11 rounded-xl border border-gray-100 bg-gray-50 object-contain p-1" />
                               <div className="min-w-0 flex-1">
-                                <p className="truncate text-[13px] text-gray-800">{p.name}</p>
+                                <p className="truncate text-[13px] font-medium text-gray-800">{p.name}</p>
                                 <p className="text-[11px] text-gray-400">{p.brand} · ₹{p.price.toLocaleString()}</p>
                               </div>
                             </Link>
                           ))}
                         </div>
                       )}
-                      {/* Search Term Suggestion */}
                       <button
-                        className="flex w-full items-center gap-2 px-4 py-2.5 text-[13px] text-gray-600 transition-colors hover:bg-gray-50"
+                        className="flex w-full items-center gap-2.5 px-5 py-3 text-[13px] text-gray-600 transition-colors hover:bg-gray-50/80"
                         onClick={() => handleSearchSubmit()}
                       >
                         <FiSearch className="size-3.5 text-gray-400" />
@@ -327,61 +199,34 @@ export default function Navbar() {
                     </>
                   ) : (
                     <>
-                      {/* Recent Searches */}
                       {recentSearches.length > 0 && (
-                        <div className="border-b border-gray-100">
-                          <div className="flex items-center justify-between px-4 py-2">
-                            <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                        <div className="border-b border-gray-50">
+                          <div className="flex items-center justify-between px-5 pt-4 pb-2">
+                            <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.15em] text-gray-400">
                               <FiClock className="size-3" /> Recent Searches
                             </p>
-                            <button
-                              onClick={handleClearRecent}
-                              className="text-[11px] font-medium text-[#2874F0] hover:underline"
-                            >
-                              Clear All
-                            </button>
+                            <button onClick={handleClearRecent} className="text-[11px] font-medium text-emerald-600 transition-colors hover:text-emerald-700">Clear All</button>
                           </div>
                           {recentSearches.slice(0, 5).map((q) => (
                             <div key={q} className="flex items-center">
-                              <button
-                                className="flex flex-1 items-center gap-2 px-4 py-2 text-[13px] text-gray-600 transition-colors hover:bg-gray-50"
-                                onClick={() => {
-                                  setSearch(q)
-                                  handleSearchSubmit(q)
-                                }}
-                              >
-                                <FiClock className="size-3.5 text-gray-400" />
+                              <button className="flex flex-1 items-center gap-2.5 px-5 py-2.5 text-[13px] text-gray-600 transition-colors hover:bg-gray-50/80" onClick={() => { setSearch(q); handleSearchSubmit(q) }}>
+                                <FiClock className="size-3.5 text-gray-300" />
                                 {q}
                               </button>
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  removeRecentSearch(q)
-                                  setRecentSearches(getRecentSearches())
-                                }}
-                                className="mr-3 rounded-full p-0.5 text-gray-300 hover:text-gray-500"
-                              >
+                              <button onClick={(e) => { e.stopPropagation(); removeRecentSearch(q); setRecentSearches(getRecentSearches()) }} className="mr-4 rounded-full p-1 text-gray-300 transition-colors hover:text-gray-500">
                                 <FiX className="size-3" />
                               </button>
                             </div>
                           ))}
                         </div>
                       )}
-                      {/* Popular Searches */}
-                      <div>
-                        <p className="flex items-center gap-1.5 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                      <div className="p-4">
+                        <p className="flex items-center gap-1.5 px-1 pb-3 text-[10px] font-bold uppercase tracking-[0.15em] text-gray-400">
                           <FiTrendingUp className="size-3" /> Popular Searches
                         </p>
-                        <div className="flex flex-wrap gap-1.5 px-4 pb-3">
+                        <div className="flex flex-wrap gap-1.5">
                           {popularSearches.map((q) => (
-                            <button
-                              key={q}
-                              className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-[11px] font-medium text-gray-600 transition-colors hover:border-[#2874F0] hover:bg-[#2874F0]/5 hover:text-[#2874F0]"
-                              onClick={() => {
-                                setSearch(q)
-                                handleSearchSubmit(q)
-                              }}
-                            >
+                            <button key={q} className="rounded-full border border-gray-200 bg-gray-50 px-3.5 py-1.5 text-[11px] font-medium text-gray-600 transition-all duration-150 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700" onClick={() => { setSearch(q); handleSearchSubmit(q) }}>
                               {q}
                             </button>
                           ))}
@@ -394,150 +239,123 @@ export default function Navbar() {
             </div>
           </div>
 
-          {/* Right Side Icons (desktop only) */}
-          <div className="hidden shrink-0 items-center gap-0.5 sm:flex sm:gap-1">
-            {!user && (
-              <Link
-                to="/login"
-                className="flex items-center rounded-lg px-2 py-1.5 text-gray-600 transition-colors hover:bg-emerald-50 hover:text-[#059669] lg:hidden sm:px-2.5"
-              >
-                <FiUser className="size-4 sm:size-[18px]" />
-              </Link>
-            )}
-
-            <div className="hidden lg:block">
+          {/* Right Side Icons */}
+          <div className="flex shrink-0 items-center gap-2">
+            <Link
+              to="/customer/dashboard/wishlist"
+              className="relative hidden items-center justify-center rounded-xl p-2.5 text-gray-500 transition-all duration-200 hover:bg-pink-50 hover:text-pink-500 sm:flex"
+            >
+              <FiHeart className="size-5" />
+              {wishlistCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-pink-500 px-1 text-[9px] font-bold text-white shadow-sm">
+                  {wishlistCount > 9 ? "9+" : wishlistCount}
+                </span>
+              )}
+            </Link>
+            <Link
+              to="/customer/dashboard/cart"
+              className="relative hidden items-center justify-center rounded-xl p-2.5 text-gray-500 transition-all duration-200 hover:bg-emerald-50 hover:text-emerald-600 sm:flex"
+            >
+              <FiShoppingCart className="size-5" />
+              {cartCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-emerald-600 px-1 text-[9px] font-bold text-white shadow-sm">
+                  {cartCount > 9 ? "9+" : cartCount}
+                </span>
+              )}
+            </Link>
+            <div className="hidden sm:block">
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
-                    <button className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-gray-600 transition-colors hover:bg-emerald-50 hover:text-[#059669]" />
+                    <button className="flex items-center gap-2 rounded-xl border border-transparent px-3 py-2 text-[13px] font-semibold text-gray-600 transition-all duration-200 hover:border-gray-100 hover:bg-gray-50 hover:text-gray-900" />
                   }
                 >
-                  <FiUser className="size-4" />
-                  {user ? user.name.split(" ")[0] : "Login"}
-                  <FiChevronDown className="size-3" />
+                  {user ? (
+                    <div className="flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-500 text-[11px] font-bold text-white shadow-md shadow-emerald-200/50">
+                      {user.name.charAt(0).toUpperCase()}
+                    </div>
+                  ) : (
+                    <div className="flex size-8 items-center justify-center rounded-full bg-gray-100 text-gray-400">
+                      <FiUser className="size-4" />
+                    </div>
+                  )}
+                  <div className="hidden min-w-0 lg:block">
+                    <p className="truncate text-[13px] font-semibold leading-tight text-gray-700">
+                      {user ? user.name.split(" ")[0] : "Login"}
+                    </p>
+                    <p className="text-[10px] leading-tight text-gray-400">
+                      {user ? "Account" : "Sign in / Register"}
+                    </p>
+                  </div>
+                  <FiChevronDown className="size-3.5 text-gray-400" />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="center" className="w-52 border-gray-100 bg-white shadow-xl shadow-gray-100/50">
+                <DropdownMenuContent align="end" className="w-56 rounded-2xl border-gray-100 p-1.5 shadow-2xl shadow-gray-200/60">
                   {user ? (
                     <>
-                      <div className="px-3 py-2 border-b border-gray-100">
-                        <p className="text-xs font-semibold text-gray-800 truncate">{user.name}</p>
-                        <p className="text-[10px] text-gray-400 truncate">{user.email}</p>
+                      <div className="mb-1 rounded-xl bg-gray-50 px-4 py-3">
+                        <p className="text-[13px] font-semibold text-gray-800">{user.name}</p>
+                        <p className="text-[11px] text-gray-400 truncate">{user.email}</p>
                       </div>
-                      <DropdownMenuItem render={<Link to="/profile" />}>
-                        <FiUserCheck className="mr-2 size-4 text-[#059669]" />
-                        My Profile
-                      </DropdownMenuItem>
+                      {dashboardPath && (
+                        <DropdownMenuItem render={<Link to={dashboardPath} className="rounded-xl" />}>
+                          <FiGrid className="mr-2.5 size-4 text-emerald-500" />
+                          Dashboard
+                        </DropdownMenuItem>
+                      )}
                       <div className="my-1 h-px bg-gray-100" />
-                      <DropdownMenuItem render={<Link to="/wishlist" />}>
-                        <FiHeart className="mr-2 size-4 text-[#e53935]" />
-                        My Wishlist
-                      </DropdownMenuItem>
-                      <DropdownMenuItem render={<Link to="/cart" />}>
-                        <FiShoppingCart className="mr-2 size-4 text-[#059669]" />
-                        My Cart
-                      </DropdownMenuItem>
-                      <DropdownMenuItem render={<Link to="/shop" />}>
-                        <FiPackage className="mr-2 size-4 text-[#059669]" />
-                        My Orders
-                      </DropdownMenuItem>
-                      <div className="my-1 h-px bg-gray-100" />
-                      <DropdownMenuItem onClick={() => { logout(); navigate("/"); }}>
-                        <FiLogOut className="mr-2 size-4 text-red-500" />
-                        <span className="text-red-600">Logout</span>
+                      <DropdownMenuItem onClick={() => { logout(); navigate("/"); }} className="rounded-xl">
+                        <FiLogOut className="mr-2.5 size-4 text-red-400" />
+                        <span className="text-red-500">Logout</span>
                       </DropdownMenuItem>
                     </>
                   ) : (
                     <>
-                      <DropdownMenuItem render={<Link to="/login" />}>
-                        <FiLogIn className="mr-2 size-4 text-[#059669]" />
+                      <DropdownMenuItem render={<Link to="/login" className="rounded-xl" />}>
+                        <FiLogIn className="mr-2.5 size-4 text-emerald-500" />
                         Login
                       </DropdownMenuItem>
-                      <DropdownMenuItem render={<Link to="/register" />}>
-                        <FiUser className="mr-2 size-4 text-[#059669]" />
+                      <DropdownMenuItem render={<Link to="/register" className="rounded-xl" />}>
+                        <FiUser className="mr-2.5 size-4 text-emerald-500" />
                         New Customer? Sign Up
-                      </DropdownMenuItem>
-                      <div className="my-1 h-px bg-gray-100" />
-                      <DropdownMenuItem render={<Link to="/wishlist" />}>
-                        <FiHeart className="mr-2 size-4 text-[#e53935]" />
-                        My Wishlist
-                      </DropdownMenuItem>
-                      <DropdownMenuItem render={<Link to="/cart" />}>
-                        <FiShoppingCart className="mr-2 size-4 text-[#059669]" />
-                        My Cart
                       </DropdownMenuItem>
                     </>
                   )}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-
-            <Link
-              to="/wishlist"
-              className="relative flex items-center rounded-lg px-2 py-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-[#e53935] sm:px-2.5"
-            >
-              <FiHeart className="size-4 sm:size-[18px]" />
-              {wishlistCount > 0 && (
-                <Badge className={`absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-gradient-to-br from-[#e53935] to-[#ff6161] p-0 text-[9px] font-bold text-white shadow-md shadow-red-200 transition-transform duration-200 ${wishBounce ? "scale-150" : ""}`}>
-                  {wishlistCount > 9 ? "9+" : wishlistCount}
-                </Badge>
-              )}
-            </Link>
-
-            <Link
-              to="/cart"
-              className="relative flex items-center rounded-lg px-2 py-1.5 text-gray-600 transition-colors hover:bg-emerald-50 hover:text-[#059669] sm:gap-1.5 sm:px-3"
-            >
-              <FiShoppingCart className="size-4 sm:size-[18px]" />
-              <span className="hidden text-xs font-semibold md:inline">Cart</span>
-              {cartCount > 0 && (
-                <Badge className={`absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-gradient-to-br from-[#059669] to-[#10b981] p-0 text-[9px] font-bold text-white shadow-md shadow-emerald-200 transition-transform duration-200 ${cartBounce ? "scale-150" : ""}`}>
-                  {cartCount > 9 ? "9+" : cartCount}
-                </Badge>
-              )}
-            </Link>
           </div>
         </div>
 
         {/* Mobile Search */}
-        <div className="border-t border-gray-100 px-3 py-2.5 sm:hidden">
-          <div className="relative">
+        <div className="border-t border-gray-100 px-4 py-3 md:hidden">
+          <div className="relative" ref={searchRef}>
             <form onSubmit={(e) => { e.preventDefault(); handleSearchSubmit() }}>
-              <FiSearch className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
-              <Input
+              <FiSearch className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
+              <input
                 type="text"
                 placeholder="Search products..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setShowSuggestions(true) }}
                 onFocus={() => setShowSuggestions(true)}
-                className="h-9 flex-1 rounded-full border-gray-200 bg-gray-50 pl-10 pr-4 text-sm text-gray-800 placeholder:text-gray-400 focus-visible:border-[#10b981] focus-visible:ring-1 focus-visible:ring-[#10b981]"
+                className="h-10 w-full rounded-full border border-gray-200 bg-gray-50 pl-10 pr-4 text-sm text-gray-800 placeholder:text-gray-400 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-100"
               />
             </form>
-            {/* Mobile Suggestions */}
             {showSuggestions && (search.trim() ? suggestions.length > 0 : recentSearches.length > 0) && (
-              <div className="absolute left-0 top-full z-50 mt-1 w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xl">
+              <div className="absolute left-0 top-full z-50 mt-2 w-full overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-2xl">
                 {search.trim() ? (
                   suggestions.map((p) => (
-                    <Link
-                      key={p.id}
-                      to={`/product/${p.id}`}
-                      className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-gray-50"
-                      onClick={() => { setShowSuggestions(false); setSearch("") }}
-                    >
-                      <img src={p.image} alt="" className="size-8 rounded-sm bg-gray-50 object-contain p-0.5" />
+                    <Link key={p.id} to={`/product/${p.id}`} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-gray-50" onClick={() => { setShowSuggestions(false); setSearch("") }}>
+                      <img src={p.image} alt="" className="size-10 rounded-xl border border-gray-100 bg-gray-50 object-contain p-0.5" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[12px] text-gray-800">{p.name}</p>
-                        <p className="text-[10px] text-gray-400">{p.brand} · ₹{p.price.toLocaleString()}</p>
+                        <p className="truncate text-[13px] font-medium text-gray-800">{p.name}</p>
+                        <p className="text-[11px] text-gray-400">{p.brand} · ₹{p.price.toLocaleString()}</p>
                       </div>
                     </Link>
                   ))
                 ) : (
                   <div className="flex flex-wrap gap-1.5 p-3">
                     {recentSearches.slice(0, 6).map((q) => (
-                      <button
-                        key={q}
-                        className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-[11px] text-gray-600"
-                        onClick={() => { setSearch(q); handleSearchSubmit(q) }}
-                      >
+                      <button key={q} className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] font-medium text-gray-600 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700" onClick={() => { setSearch(q); handleSearchSubmit(q) }}>
                         {q}
                       </button>
                     ))}
@@ -550,13 +368,19 @@ export default function Navbar() {
       </div>
 
       {/* Category Bar */}
-      <div className="border-b border-emerald-100 bg-white">
-        <div className="mx-auto hidden items-center gap-0 overflow-x-auto px-4 md:flex md:max-w-7xl lg:overflow-visible">
-          {categories.map((cat) => (
+      <div className="border-b border-gray-100 bg-white">
+        <div className="mx-auto hidden items-center gap-0 overflow-x-auto px-6 md:flex md:max-w-[1400px] lg:overflow-visible">
+          <Link
+            to="/shop"
+            className="flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-4 py-3 text-[12px] font-semibold text-gray-500 transition-all duration-200 hover:border-emerald-500 hover:text-emerald-600"
+          >
+            All Products
+          </Link>
+          {navCategories.map((cat) => (
             <Link
               key={cat.id}
-              to={`/categories/${cat.name.toLowerCase().replace(/ & /g, "-")}`}
-              className="flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-[11px] font-medium text-gray-600 transition-colors hover:text-[#059669] lg:px-4 lg:text-[12px]"
+              to={`/shop?category=${cat.name.toLowerCase().replace(/ & /g, "-")}`}
+              className="flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-4 py-3 text-[12px] font-medium text-gray-500 transition-all duration-200 hover:border-emerald-500 hover:text-emerald-600"
             >
               <span className="text-sm">{cat.icon}</span>
               {cat.name}
@@ -565,5 +389,41 @@ export default function Navbar() {
         </div>
       </div>
     </header>
+
+    {/* Mobile Bottom Navigation Bar */}
+    <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-100 bg-white/95 backdrop-blur-xl sm:hidden">
+      <div className="flex items-center justify-around px-2 pb-[env(safe-area-inset-bottom)] pt-1.5">
+        <Link to="/" className="flex flex-col items-center gap-0.5 px-4 py-1.5 text-[10px] font-medium text-gray-500 transition-colors hover:text-emerald-600">
+          <FiHome className="size-[22px]" />
+          <span>Home</span>
+        </Link>
+        <Link to="/shop" className="flex flex-col items-center gap-0.5 px-4 py-1.5 text-[10px] font-medium text-gray-500 transition-colors hover:text-emerald-600">
+          <FiGrid className="size-[22px]" />
+          <span>Category</span>
+        </Link>
+        <Link to="/customer/dashboard/cart" className="relative flex flex-col items-center gap-0.5 px-4 py-1.5 text-[10px] font-medium text-gray-500 transition-colors hover:text-emerald-600">
+          <div className="relative">
+            <FiShoppingCart className="size-[22px]" />
+            {cartCount > 0 && (
+              <span className="absolute -right-1.5 -top-1 flex min-w-3.5 items-center justify-center rounded-full bg-emerald-600 px-1 text-[7px] font-bold text-white">
+                {cartCount > 9 ? "9+" : cartCount}
+              </span>
+            )}
+          </div>
+          <span>Cart</span>
+        </Link>
+        <Link to={user ? (dashboardPath || "/login") : "/login"} className="flex flex-col items-center gap-0.5 px-4 py-1.5 text-[10px] font-medium text-gray-500 transition-colors hover:text-emerald-600">
+          {user ? (
+            <div className="flex size-[22px] items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-500 text-[9px] font-bold text-white">
+              {user.name.charAt(0).toUpperCase()}
+            </div>
+          ) : (
+            <FiUser className="size-[22px]" />
+          )}
+          <span>Account</span>
+        </Link>
+      </div>
+    </nav>
+    </>
   )
 }

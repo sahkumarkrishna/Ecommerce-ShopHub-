@@ -105,9 +105,9 @@ exports.getCustomerStats = asyncHandler(async (req, res, next) => {
   const [stats] = await pool.query(`
     SELECT
       COUNT(*) as totalCustomers,
-      SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as activeCustomers,
-      SUM(CASE WHEN status = 'inactive' THEN 1 ELSE 0 END) as inactiveCustomers,
-      SUM(CASE WHEN status = 'lead' THEN 1 ELSE 0 END) as leads,
+      COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END), 0) as activeCustomers,
+      COALESCE(SUM(CASE WHEN status = 'inactive' THEN 1 ELSE 0 END), 0) as inactiveCustomers,
+      COALESCE(SUM(CASE WHEN status = 'lead' THEN 1 ELSE 0 END), 0) as leads,
       COALESCE(SUM(totalSpent), 0) as totalRevenue,
       COALESCE(AVG(totalSpent), 0) as avgOrderValue,
       COALESCE(SUM(totalOrders), 0) as totalOrders

@@ -219,9 +219,9 @@ exports.createGroupChat = asyncHandler(async (req, res, next) => {
 exports.createSupportChat = asyncHandler(async (req, res, next) => {
   const { subject, initialMessage, relatedOrderId, relatedCustomerId } = req.body;
 
-  const supportUsers = await User.find({ role: 'admin' });
-  const superAdmins = await User.find({ role: 'super_admin' });
-  const allSupportUsers = [...supportUsers, ...superAdmins];
+  const supportUsers = await User.find({ role: 'field_sales_officer' });
+  const admins = await User.find({ role: 'admin' });
+  const allSupportUsers = [...supportUsers, ...admins];
 
   if (allSupportUsers.length === 0) {
     return next(new ErrorResponse('No support staff available', 503));

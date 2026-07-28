@@ -179,13 +179,13 @@ exports.getCommissionStats = asyncHandler(async (req, res, next) => {
     SELECT
       COUNT(*) as totalCommissions,
       COALESCE(SUM(commissionAmount), 0) as totalAmount,
-      SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pendingCount,
+      COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) as pendingCount,
       COALESCE(SUM(CASE WHEN status = 'pending' THEN commissionAmount ELSE 0 END), 0) as pendingAmount,
-      SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) as approvedCount,
+      COALESCE(SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END), 0) as approvedCount,
       COALESCE(SUM(CASE WHEN status = 'approved' THEN commissionAmount ELSE 0 END), 0) as approvedAmount,
-      SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paidCount,
+      COALESCE(SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END), 0) as paidCount,
       COALESCE(SUM(CASE WHEN status = 'paid' THEN commissionAmount ELSE 0 END), 0) as paidAmount,
-      SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) as rejectedCount,
+      COALESCE(SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END), 0) as rejectedCount,
       COALESCE(SUM(CASE WHEN status = 'rejected' THEN commissionAmount ELSE 0 END), 0) as rejectedAmount
     FROM commissions WHERE ${whereClause}
   `, params);
@@ -335,16 +335,22 @@ exports.getFsoPerformance = asyncHandler(async (req, res, next) => {
     ORDER BY year ASC, month ASC LIMIT 12
   `, commissionParams);
 
+  const topCustomerParams = [req.user.id];
+  if (startDate) topCustomerParams.push(startDate);
+  if (endDate) topCustomerParams.push(endDate);
+
   const [topCustomers] = await pool.query(`
     SELECT c.customer_id as _id, COUNT(*) as commissionCount,
       COALESCE(SUM(c.commissionAmount), 0) as totalCommission,
       COALESCE(SUM(c.orderAmount), 0) as totalOrderValue,
       cust.name, cust.phone, cust.companyName
     FROM commissions c LEFT JOIN customers cust ON c.customer_id = cust.id
-    WHERE ${commissionWhere}
+    WHERE c.fieldSalesOfficer_id = ?
+    ${startDate ? 'AND c.created_at >= ?' : ''}
+    ${endDate ? 'AND c.created_at <= ?' : ''}
     GROUP BY c.customer_id, cust.name, cust.phone, cust.companyName
     ORDER BY totalCommission DESC LIMIT 10
-  `, commissionParams);
+  `, topCustomerParams);
 
   res.status(200).json({ success: true, data: { commissionMetrics: commissionMetrics[0] || { totalCommissions: 0, totalEarned: 0, pendingEarnings: 0, approvedEarnings: 0, paidEarnings: 0, avgCommission: 0, avgRate: 0 }, orderMetrics: orderMetrics[0] || { totalOrders: 0, totalRevenue: 0, avgOrderValue: 0, deliveredOrders: 0, cancelledOrders: 0 }, monthlyPerformance, topCustomers } });
 });

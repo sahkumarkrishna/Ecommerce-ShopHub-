@@ -65,18 +65,29 @@ class Chat extends BaseModel {
   }
 
   async markAsRead(chatId, userId) {
-    await this.pool.query(
-      'UPDATE chat_participants SET unreadCount = 0, lastReadAt = NOW() WHERE chat_id = ? AND user_id = ?',
-      [chatId, userId]
-    );
-    await this.pool.query(
-      `INSERT INTO chat_message_readBy (message_id, user_id, readAt)
-       SELECT cm.id, ?, NOW() FROM chat_messages cm
-       WHERE cm.chat_id = ? AND cm.sender_id != ?
-       AND cm.id NOT IN (SELECT message_id FROM chat_message_readBy WHERE user_id = ?)
-       ON DUPLICATE KEY UPDATE readAt = NOW()`,
-      [userId, chatId, userId, userId]
-    );
+    const conn = await this.pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.query(
+        'UPDATE chat_participants SET unreadCount = 0, lastReadAt = NOW() WHERE chat_id = ? AND user_id = ?',
+        [chatId, userId]
+      );
+      await conn.query(
+        `INSERT INTO chat_message_readBy (message_id, user_id, readAt)
+         SELECT cm.id, ?, NOW() FROM chat_messages cm
+         WHERE cm.chat_id = ? AND cm.sender_id != ?
+         AND cm.id NOT IN (SELECT message_id FROM chat_message_readBy WHERE user_id = ?)
+         ON DUPLICATE KEY UPDATE readAt = NOW()`,
+        [userId, chatId, userId, userId]
+      );
+      await conn.commit();
+    } catch (error) {
+      await conn.rollback();
+      if (error.code === 'ER_LOCK_DEADLOCK') return;
+      throw error;
+    } finally {
+      conn.release();
+    }
   }
 
   async getOrCreateDirectChat(user1Id, user2Id, options = {}) {

@@ -2,6 +2,7 @@ const asyncHandler = require('../../../utils/asyncHandler');
 const ErrorResponse = require('../../../utils/errorResponse');
 const Product = require('../../../models/Product');
 const Category = require('../../../models/Category');
+const db = require('../../../config/db');
 
 exports.getPublicProducts = asyncHandler(async (req, res, next) => {
   const {
@@ -10,7 +11,7 @@ exports.getPublicProducts = asyncHandler(async (req, res, next) => {
     isFeatured, inStock,
   } = req.query;
 
-  const conditions = ['status = ?'];
+  const conditions = ['status = ?', "(approval_status = 'approved' OR approval_status IS NULL)"];
   const params = ['active'];
 
   if (category) { conditions.push('category = ?'); params.push(category); }
@@ -35,10 +36,18 @@ exports.getPublicProducts = asyncHandler(async (req, res, next) => {
   if (sort) {
     if (sort.startsWith('-')) {
       const field = sort.substring(1);
-      orderBy = `${field === 'createdAt' ? 'created_at' : field} DESC`;
+      if (field === 'discount') {
+        orderBy = `(CASE WHEN compareAtPrice > 0 THEN (compareAtPrice - price) / compareAtPrice ELSE 0 END) DESC`;
+      } else {
+        orderBy = `${field === 'createdAt' ? 'created_at' : field} DESC`;
+      }
     } else {
       const field = sort;
-      orderBy = `${field === 'createdAt' ? 'created_at' : field} ASC`;
+      if (field === 'discount') {
+        orderBy = `(CASE WHEN compareAtPrice > 0 THEN (compareAtPrice - price) / compareAtPrice ELSE 0 END) ASC`;
+      } else {
+        orderBy = `${field === 'createdAt' ? 'created_at' : field} ASC`;
+      }
     }
   }
 
@@ -58,9 +67,13 @@ exports.getPublicProducts = asyncHandler(async (req, res, next) => {
 });
 
 exports.getPublicProduct = asyncHandler(async (req, res, next) => {
-  const product = await Product.findOne({ id: parseInt(req.params.id), status: 'active' });
+  const product = await Product.findById(parseInt(req.params.id));
 
-  if (!product) {
+  if (!product || product.status !== 'active') {
+    return next(new ErrorResponse('Product not found', 404));
+  }
+
+  if (product.approval_status && product.approval_status !== 'approved') {
     return next(new ErrorResponse('Product not found', 404));
   }
 
@@ -80,7 +93,7 @@ exports.searchProducts = asyncHandler(async (req, res, next) => {
     return next(new ErrorResponse('Search query must be at least 2 characters', 400));
   }
 
-  const where = "status = ? AND (name LIKE ? OR description LIKE ? OR tags LIKE ? OR brand LIKE ?)";
+  const where = "status = ? AND (approval_status = 'approved' OR approval_status IS NULL) AND (name LIKE ? OR description LIKE ? OR tags LIKE ? OR brand LIKE ?)";
   const params = ['active', `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`];
 
   const pageNum = parseInt(page, 10);
@@ -99,5 +112,35 @@ exports.searchProducts = asyncHandler(async (req, res, next) => {
     totalPages: Math.ceil(total / limitNum),
     currentPage: pageNum,
     data: products,
+  });
+});
+
+exports.checkPincodeDelivery = asyncHandler(async (req, res, next) => {
+  const { pincode } = req.params;
+  if (!pincode || pincode.length < 4 || pincode.length > 10) {
+    return next(new ErrorResponse('Invalid pincode', 400));
+  }
+
+  const [rows] = await db.query(
+    `SELECT id, name FROM users
+     WHERE role = 'field_sales_officer' AND status = 'active'
+       AND (JSON_SEARCH(pincodes, 'one', ?) IS NOT NULL OR JSON_SEARCH(pincodes, 'one', CONCAT(?, '%')) IS NOT NULL)`,
+    [pincode, pincode]
+  );
+
+  const deliverable = rows.length > 0;
+  let estimate = null;
+  if (deliverable) {
+    const first = parseInt(pincode.charAt(0));
+    estimate = first <= 4 ? '2-4 business days' : first <= 7 ? '3-5 business days' : '5-7 business days';
+  }
+
+  res.status(200).json({
+    success: true,
+    deliverable,
+    pincode,
+    estimate,
+    codAvailable: deliverable,
+    message: deliverable ? `Delivery available to ${pincode}` : `Sorry, we don't deliver to ${pincode} yet`,
   });
 });

@@ -1,4 +1,6 @@
 import { useSyncExternalStore, useCallback } from "react"
+import { api } from "@/lib/api"
+import { useAuth } from "@/contexts/AuthContext"
 
 const WISHLIST_KEY = "shophub_wishlist"
 
@@ -36,15 +38,32 @@ function getSnapshot() {
 
 export function useWishlist() {
   const list = useSyncExternalStore(subscribe, getSnapshot)
+  const { user } = useAuth()
 
-  const toggleWishlist = useCallback((id: string) => {
-    if (ids.includes(id)) {
+  const toggleWishlist = useCallback(async (id: string) => {
+    const wasWishlisted = ids.includes(id)
+    if (wasWishlisted) {
       ids = ids.filter((i) => i !== id)
     } else {
       ids = [...ids, id]
     }
     emit()
-  }, [])
+    try {
+      if (user?.role === "customer") {
+        if (wasWishlisted) {
+          await api.removeMyWishlist(Number(id))
+        } else {
+          await api.addMyWishlist(Number(id))
+        }
+      } else {
+        if (wasWishlisted) {
+          await api.removeFromWishlist(Number(id))
+        } else {
+          await api.addToWishlist(Number(id))
+        }
+      }
+    } catch { /* local-only fallback */ }
+  }, [user?.role])
 
   const isWishlisted = useCallback(
     (id: string) => list.includes(id),

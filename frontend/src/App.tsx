@@ -1,3 +1,4 @@
+import React from "react"
 import { Routes, Route, Navigate } from "react-router-dom"
 import { AuthProvider, useAuth } from "@/contexts/AuthContext"
 import Navbar from "@/components/ui/pages/navbar"
@@ -6,19 +7,19 @@ import { Toaster } from "@/components/Toaster"
 import ProtectedRoute from "@/components/ProtectedRoute"
 import DashboardLayout from "@/components/dashboard/DashboardLayout"
 import NotFound from "@/pages/NotFound"
+import PrivacyPolicy from "@/pages/PrivacyPolicy"
 
 import Home from "@/pages/Home"
-import Shop from "@/pages/Shop"
 import ProductDetail from "@/pages/ProductDetail"
-import Cart from "@/pages/Cart"
-import Wishlist from "@/pages/Wishlist"
 import Login from "@/pages/Login"
 import Register from "@/pages/Register"
 import ForgotPassword from "@/pages/ForgotPassword"
 import ResetPassword from "@/pages/ResetPassword"
 import Categories from "@/pages/Categories"
-import Deals from "@/pages/Deals"
+import Shop from "@/pages/Shop"
 import Checkout from "@/pages/Checkout"
+import PaymentPage from "@/pages/PaymentPage"
+import OrderConfirmPage from "@/pages/OrderConfirmPage"
 import OrderConfirmation from "@/pages/OrderConfirmation"
 
 import OverviewPage from "@/pages/admin/OverviewPage"
@@ -28,9 +29,9 @@ import FSOsPage from "@/pages/admin/FSOsPage"
 import CustomersPage from "@/pages/admin/CustomersPage"
 import OrdersPage from "@/pages/admin/OrdersPage"
 import ProductsPage from "@/pages/admin/ProductsPage"
-import ReturnsPage from "@/pages/admin/ReturnsPage"
 import CommissionsPage from "@/pages/admin/CommissionsPage"
 import PaymentsPage from "@/pages/admin/PaymentsPage"
+import AdminReturnsExchangesRefundsPage from "@/pages/admin/AdminReturnsExchangesRefundsPage"
 import ReportsPage from "@/pages/admin/ReportsPage"
 import CampaignsPage from "@/pages/admin/CampaignsPage"
 import WorkflowsPage from "@/pages/admin/WorkflowsPage"
@@ -38,6 +39,7 @@ import NotificationsPage from "@/pages/admin/NotificationsPage"
 import SettingsPage from "@/pages/admin/SettingsPage"
 import CategoriesPage from "@/pages/admin/CategoriesPage"
 import TrackingPage from "@/pages/admin/TrackingPage"
+import AdminSellersPage from "@/pages/admin/AdminSellersPage"
 
 import CustomerOverviewPage from "@/pages/customer/CustomerOverviewPage"
 import CustomerOrdersPage from "@/pages/customer/CustomerOrdersPage"
@@ -46,42 +48,60 @@ import CustomerAddressesPage from "@/pages/customer/CustomerAddressesPage"
 import CustomerActivityPage from "@/pages/customer/CustomerActivityPage"
 import CustomerMessagesPage from "@/pages/customer/CustomerMessagesPage"
 import CustomerSettingsPage from "@/pages/customer/CustomerSettingsPage"
-import CustomerReturnsPage from "@/pages/customer/CustomerReturnsPage"
 import CustomerReviewsPage from "@/pages/customer/CustomerReviewsPage"
 import CustomerTrackingPage from "@/pages/customer/CustomerTrackingPage"
 import CustomerChatPage from "@/pages/customer/CustomerChatPage"
+import CustomerCartPage from "@/pages/customer/CustomerCartPage"
 import CustomerHelpPage from "@/pages/customer/CustomerHelpPage"
+import CustomerReportPage from "@/pages/customer/CustomerReportPage"
 
 import FSOOverviewPage from "@/pages/fso/FSOOverviewPage"
 import FSOOrdersPage from "@/pages/fso/FSOOrdersPage"
 import FSOCustomersPage from "@/pages/fso/FSOCustomersPage"
-import FSOVisitsPage from "@/pages/fso/FSOVisitsPage"
+import FSOSellersPage from "@/pages/fso/FSOSellersPage"
 import FSOProductsPage from "@/pages/fso/FSOProductsPage"
 import FSOCommissionsPage from "@/pages/fso/FSOCommissionsPage"
-import FSOLeadsPage from "@/pages/fso/FSOLeadsPage"
+import FSOTrackingPage from "@/pages/fso/FSOTrackingPage"
+import FSOReturnsExchangesRefundsPage from "@/pages/fso/FSOReturnsExchangesRefundsPage"
 import FSOMessagesPage from "@/pages/fso/FSOMessagesPage"
 import FSOSettingsPage from "@/pages/fso/FSOSettingsPage"
 import FSOChatPage from "@/pages/fso/FSOChatPage"
 import FSOHelpPage from "@/pages/fso/FSOHelpPage"
-import FSOTrackingPage from "@/pages/fso/FSOTrackingPage"
+import FSOReportsPage from "@/pages/fso/FSOReportsPage"
 
 import ClientTrackingPage from "@/pages/client/ClientTrackingPage"
+import ClientChatPage from "@/pages/client/ClientChatPage"
+import ClientNotificationsPage from "@/pages/client/ClientNotificationsPage"
 import ClientOverviewPage from "@/pages/client/ClientOverviewPage"
 import ClientProductsPage from "@/pages/client/ClientProductsPage"
 import ClientOrdersPage from "@/pages/client/ClientOrdersPage"
-import ClientCustomersPage from "@/pages/client/ClientCustomersPage"
+
 import ClientCommissionsPage from "@/pages/client/ClientCommissionsPage"
 import ClientPaymentsPage from "@/pages/client/ClientPaymentsPage"
 import ClientReportsPage from "@/pages/client/ClientReportsPage"
 import ClientSettingsPage from "@/pages/client/ClientSettingsPage"
 
+
+import ClientSellersPage from "@/pages/client/ClientSellersPage"
+import ClientReturnsExchangesRefundsPage from "@/pages/client/ClientReturnsExchangesRefundsPage"
+import CustomerReturnPoliciesPage from "@/pages/customer/CustomerReturnPoliciesPage"
+
 function HomeRedirect() {
   const { user } = useAuth()
-  if (user?.role === "super_admin") return <Navigate to="/super_admin/dashboard" replace />
-  if (user?.role === "admin") return <Navigate to="/admin/dashboard" replace />
-  if (user?.role === "client") return <Navigate to="/client/dashboard" replace />
-  if (user?.role === "field_sales_officer") return <Navigate to="/field_sales_officer/dashboard" replace />
+  if (user && user.role !== "customer") {
+    const routeMap: Record<string, string> = { super_admin: "/super_admin/dashboard", admin: "/admin/dashboard", client: "/client/dashboard", field_sales_officer: "/field_sales_officer/dashboard" }
+    return <Navigate to={routeMap[user.role] || "/"} replace />
+  }
   return <Home />
+}
+
+function GuestRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth()
+  if (user) {
+    const routeMap: Record<string, string> = { super_admin: "/super_admin/dashboard", admin: "/admin/dashboard", client: "/client/dashboard", field_sales_officer: "/field_sales_officer/dashboard", customer: "/" }
+    return <Navigate to={routeMap[user.role] || "/"} replace />
+  }
+  return <>{children}</>
 }
 
 function SuperAdminDashboardRoutes() {
@@ -94,7 +114,9 @@ function SuperAdminDashboardRoutes() {
         <Route path="customers" element={<CustomersPage />} />
         <Route path="orders" element={<OrdersPage />} />
         <Route path="products" element={<ProductsPage />} />
-        <Route path="returns" element={<ReturnsPage />} />
+        <Route path="sellers" element={<AdminSellersPage />} />
+        <Route path="refunds" element={<AdminReturnsExchangesRefundsPage />} />
+        <Route path="return-policies" element={<CustomerReturnPoliciesPage />} />
         <Route path="commissions" element={<CommissionsPage />} />
         <Route path="payments" element={<PaymentsPage />} />
         <Route path="tracking" element={<TrackingPage />} />
@@ -119,7 +141,7 @@ function AdminDashboardRoutes() {
         <Route path="orders" element={<OrdersPage />} />
         <Route path="products" element={<ProductsPage />} />
         <Route path="categories" element={<CategoriesPage />} />
-        <Route path="returns" element={<ReturnsPage />} />
+        <Route path="refunds" element={<AdminReturnsExchangesRefundsPage />} />
         <Route path="commissions" element={<CommissionsPage />} />
         <Route path="payments" element={<PaymentsPage />} />
         <Route path="campaigns" element={<CampaignsPage />} />
@@ -139,14 +161,15 @@ function FSODashboardRoutes() {
         <Route index element={<FSOOverviewPage />} />
         <Route path="orders" element={<FSOOrdersPage />} />
         <Route path="customers" element={<FSOCustomersPage />} />
-        <Route path="visits" element={<FSOVisitsPage />} />
+        <Route path="sellers" element={<FSOSellersPage />} />
         <Route path="products" element={<FSOProductsPage />} />
         <Route path="commissions" element={<FSOCommissionsPage />} />
-        <Route path="leads" element={<FSOLeadsPage />} />
+        <Route path="tracking" element={<FSOTrackingPage />} />
+        <Route path="returns-exchanges-refunds" element={<FSOReturnsExchangesRefundsPage />} />
         <Route path="messages" element={<FSOMessagesPage />} />
         <Route path="chat" element={<FSOChatPage />} />
+        <Route path="report" element={<FSOReportsPage />} />
         <Route path="help" element={<FSOHelpPage />} />
-        <Route path="tracking" element={<FSOTrackingPage />} />
         <Route path="settings" element={<FSOSettingsPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
@@ -162,10 +185,16 @@ function ClientDashboardRoutes() {
         <Route path="products" element={<ClientProductsPage />} />
         <Route path="orders" element={<ClientOrdersPage />} />
         <Route path="tracking" element={<ClientTrackingPage />} />
-        <Route path="customers" element={<ClientCustomersPage />} />
+
         <Route path="commissions" element={<ClientCommissionsPage />} />
         <Route path="payments" element={<ClientPaymentsPage />} />
+
+
+        <Route path="sellers" element={<ClientSellersPage />} />
+        <Route path="returns-exchanges-refunds" element={<ClientReturnsExchangesRefundsPage />} />
         <Route path="reports" element={<ClientReportsPage />} />
+        <Route path="chat" element={<ClientChatPage />} />
+        <Route path="messages" element={<ClientNotificationsPage />} />
         <Route path="settings" element={<ClientSettingsPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
@@ -180,15 +209,17 @@ function CustomerDashboardRoutes() {
         <Route index element={<CustomerOverviewPage />} />
         <Route path="orders" element={<CustomerOrdersPage />} />
         <Route path="wishlist" element={<CustomerWishlistPage />} />
+        <Route path="cart" element={<CustomerCartPage />} />
         <Route path="addresses" element={<CustomerAddressesPage />} />
         <Route path="activity" element={<CustomerActivityPage />} />
         <Route path="messages" element={<CustomerMessagesPage />} />
         <Route path="settings" element={<CustomerSettingsPage />} />
-        <Route path="returns" element={<CustomerReturnsPage />} />
+        <Route path="return-policies" element={<CustomerReturnPoliciesPage />} />
         <Route path="reviews" element={<CustomerReviewsPage />} />
         <Route path="tracking" element={<CustomerTrackingPage />} />
         <Route path="chat" element={<CustomerChatPage />} />
         <Route path="help" element={<CustomerHelpPage />} />
+        <Route path="report" element={<CustomerReportPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
@@ -200,6 +231,13 @@ export default function App() {
     <AuthProvider>
       <div className="flex min-h-screen flex-col">
         <Routes>
+          {/* Auth pages - no navbar/footer */}
+          <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />
+          <Route path="/register" element={<GuestRoute><Register /></GuestRoute>} />
+          <Route path="/forgot-password" element={<GuestRoute><ForgotPassword /></GuestRoute>} />
+          <Route path="/reset-password/:token" element={<ResetPassword />} />
+
+          {/* Public pages with navbar/footer */}
           <Route
             path="/*"
             element={
@@ -208,19 +246,19 @@ export default function App() {
                 <main className="flex-1">
                   <Routes>
                     <Route path="/" element={<HomeRedirect />} />
-                    <Route path="/shop" element={<Shop />} />
+                    <Route path="/customer/home" element={<Navigate to="/" replace />} />
                     <Route path="/product/:id" element={<ProductDetail />} />
-                    <Route path="/cart" element={<Cart />} />
-                    <Route path="/wishlist" element={<Wishlist />} />
-                    <Route path="/login" element={<Login />} />
-                    <Route path="/register" element={<Register />} />
-                    <Route path="/forgot-password" element={<ForgotPassword />} />
-                    <Route path="/reset-password/:token" element={<ResetPassword />} />
+                    <Route path="/product/:id/checkout" element={<Checkout />} />
+                    <Route path="/product/:id/checkout/payment" element={<PaymentPage />} />
+                    <Route path="/product/:id/checkout/payment/confirm" element={<OrderConfirmPage />} />
                     <Route path="/categories" element={<Categories />} />
-                    <Route path="/categories/:slug" element={<Shop />} />
-                    <Route path="/deals" element={<Deals />} />
+                    <Route path="/categories/:slug" element={<Home />} />
+                    <Route path="/shop" element={<Shop />} />
                     <Route path="/checkout" element={<Checkout />} />
+                    <Route path="/checkout/payment" element={<PaymentPage />} />
+                    <Route path="/checkout/payment/confirm" element={<OrderConfirmPage />} />
                     <Route path="/order-confirmation" element={<OrderConfirmation />} />
+                    <Route path="/privacy" element={<PrivacyPolicy />} />
                     <Route path="*" element={<NotFound />} />
                   </Routes>
                 </main>
@@ -229,6 +267,7 @@ export default function App() {
             }
           />
 
+          {/* Dashboard routes - no navbar/footer */}
           <Route
             path="/super_admin/dashboard/*"
             element={

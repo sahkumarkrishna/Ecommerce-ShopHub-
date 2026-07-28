@@ -1,9 +1,9 @@
 const { body } = require('express-validator');
 
 exports.orderValidation = [
-  body('customer').isMongoId().withMessage('Valid customer ID required'),
+  body('customer').isInt({ min: 1 }).withMessage('Valid customer ID required'),
   body('items').isArray({ min: 1 }).withMessage('At least one item required'),
-  body('items.*.product').isMongoId().withMessage('Valid product ID required'),
+  body('items.*.product').isInt({ min: 1 }).withMessage('Valid product ID required'),
   body('items.*.quantity').isInt({ min: 1 }).withMessage('Quantity must be at least 1'),
   body('items.*.price').optional().isFloat({ min: 0 }).withMessage('Price must be positive'),
   body('shippingAddress').isObject().withMessage('Shipping address required'),
@@ -16,7 +16,7 @@ exports.orderValidation = [
   body('discountType').optional().isIn(['fixed', 'percentage']).withMessage('Invalid discount type'),
   body('shippingCost').optional().isFloat({ min: 0 }).withMessage('Shipping cost must be positive'),
   body('paymentMethod').optional().isIn(['cash', 'card', 'upi', 'bank_transfer', 'cheque', 'credit', 'cod', 'other']).withMessage('Invalid payment method'),
-  body('fieldSalesOfficer').optional().isMongoId().withMessage('Invalid FSO ID'),
+  body('fieldSalesOfficer').optional().isInt({ min: 1 }).withMessage('Invalid FSO ID'),
   body('source').optional().isIn(['web', 'mobile', 'pos', 'phone', 'email', 'walk_in', 'other']).withMessage('Invalid source'),
   body('expectedDeliveryDate').optional().isISO8601().withMessage('Invalid date format'),
 ];

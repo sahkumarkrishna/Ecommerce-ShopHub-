@@ -137,7 +137,7 @@ const createTables = async () => {
       CREATE TABLE IF NOT EXISTS customer_addresses (
         id INT AUTO_INCREMENT PRIMARY KEY,
         customer_id INT NOT NULL,
-        type ENUM('billing','shipping','both') DEFAULT 'both',
+        type ENUM('billing','shipping','both','home','work') DEFAULT 'both',
         name VARCHAR(100),
         phone VARCHAR(20),
         email VARCHAR(255),
@@ -152,6 +152,16 @@ const createTables = async () => {
         FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
       )
     `);
+
+    await conn.query(`
+      ALTER TABLE customer_addresses MODIFY COLUMN type ENUM('billing','shipping','both','home','work') DEFAULT 'both'
+    `);
+
+    await conn.query(`ALTER TABLE customer_addresses ADD COLUMN addressLine1 VARCHAR(255)`).catch(() => {});
+    await conn.query(`ALTER TABLE customer_addresses ADD COLUMN addressLine2 VARCHAR(255)`).catch(() => {});
+    await conn.query(`ALTER TABLE customer_addresses ADD COLUMN postalCode VARCHAR(20)`).catch(() => {});
+    await conn.query(`ALTER TABLE customer_addresses ADD COLUMN country VARCHAR(50)`).catch(() => {});
+    await conn.query(`ALTER TABLE customer_addresses ADD COLUMN isDefault BOOLEAN DEFAULT FALSE`).catch(() => {});
 
     await conn.query(`
       CREATE TABLE IF NOT EXISTS customer_notes (
@@ -219,12 +229,19 @@ const createTables = async () => {
         dimensions_height DECIMAL(8,2),
         owner_id INT NOT NULL,
         tags JSON,
+        options JSON,
+        features JSON,
+        approval_status ENUM('pending','approved','rejected') DEFAULT 'approved',
+        approval_note TEXT,
+        approved_by INT,
+        approved_at TIMESTAMP NULL,
         totalSold INT DEFAULT 0,
         totalRevenue DECIMAL(12,2) DEFAULT 0,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         INDEX idx_owner_status (owner_id, status),
         INDEX idx_category_status (category, status),
+        INDEX idx_approval_status (approval_status),
         FULLTEXT INDEX ft_product (name, description, sku)
       )
     `);
@@ -286,8 +303,9 @@ const createTables = async () => {
         status ENUM('draft','pending','confirmed','processing','packed','shipped','out_for_delivery','delivered','completed','cancelled','returned','refunded') DEFAULT 'draft',
         paymentStatus ENUM('pending','partial','paid','refunded','failed') DEFAULT 'pending',
         fulfillmentStatus ENUM('unfulfilled','partial','fulfilled','returned') DEFAULT 'unfulfilled',
-        paymentMethod ENUM('cash','card','upi','bank_transfer','cheque','credit','cod','other'),
+        paymentMethod ENUM('cash','card','upi','bank_transfer','cheque','credit','cod','other','netbanking','cash_on_delivery'),
         paymentReference VARCHAR(255),
+        paymentDetails JSON,
         paidAt DATETIME,
         orderDate DATETIME DEFAULT CURRENT_TIMESTAMP,
         expectedDeliveryDate DATETIME,
@@ -306,6 +324,10 @@ const createTables = async () => {
         returnReason TEXT,
         returnRequestedAt DATETIME,
         returnApprovedAt DATETIME,
+        deliveryFee DECIMAL(12,2) DEFAULT 0,
+        packagingFee DECIMAL(12,2) DEFAULT 0,
+        couponDiscount DECIMAL(12,2) DEFAULT 0,
+        couponCode VARCHAR(50),
         refundAmount DECIMAL(12,2),
         refundedAt DATETIME,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -317,6 +339,25 @@ const createTables = async () => {
         INDEX idx_paymentStatus (paymentStatus)
       )
     `);
+
+    await conn.query(`ALTER TABLE orders MODIFY COLUMN paymentMethod ENUM('cash','card','upi','bank_transfer','cheque','credit','cod','other','netbanking','cash_on_delivery')`).catch(() => {});
+
+    const [orderCols] = await conn.query(`SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders'`);
+    const existingCols = new Set(orderCols.map(c => c.COLUMN_NAME));
+    const ordersMigrations = [
+      ['deliveryFee', 'ALTER TABLE orders ADD COLUMN deliveryFee DECIMAL(12,2) DEFAULT 0'],
+      ['packagingFee', 'ALTER TABLE orders ADD COLUMN packagingFee DECIMAL(12,2) DEFAULT 0'],
+      ['couponDiscount', 'ALTER TABLE orders ADD COLUMN couponDiscount DECIMAL(12,2) DEFAULT 0'],
+      ['couponCode', 'ALTER TABLE orders ADD COLUMN couponCode VARCHAR(50)'],
+      ['paymentDetails', 'ALTER TABLE orders ADD COLUMN paymentDetails JSON'],
+    ];
+    for (const [col, sql] of ordersMigrations) {
+      if (!existingCols.has(col)) await conn.query(sql);
+    }
+
+    await conn.query(`
+      UPDATE orders SET deliveredAt = updated_at WHERE status = 'delivered' AND deliveredAt IS NULL
+    `).catch(() => {});
 
     await conn.query(`
       CREATE TABLE IF NOT EXISTS order_items (
@@ -371,6 +412,14 @@ const createTables = async () => {
         INDEX idx_gatewayPaymentId (gatewayPaymentId)
       )
     `);
+
+    await conn.query(`ALTER TABLE payments MODIFY COLUMN method ENUM('razorpay','stripe','cash','bank_transfer','upi','cheque','other','card','cash_on_delivery') NOT NULL`).catch(() => {});
+
+    const [paymentCols] = await conn.query(`SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payments'`);
+    const paymentExistingCols = new Set(paymentCols.map(c => c.COLUMN_NAME));
+    if (!paymentExistingCols.has('refundMethod')) {
+      await conn.query(`ALTER TABLE payments ADD COLUMN refundMethod VARCHAR(50) DEFAULT 'original_payment_method'`).catch(() => {});
+    }
 
     await conn.query(`
       CREATE TABLE IF NOT EXISTS commissions (
@@ -1285,6 +1334,214 @@ const createTables = async () => {
     try {
       await conn.query(`ALTER TABLE users ADD COLUMN resetPasswordExpire DATETIME AFTER resetPasswordToken`);
     } catch (e) { /* column already exists */ }
+
+    // Add approval columns to products if they don't exist (for existing databases)
+    try {
+      await conn.query(`ALTER TABLE products ADD COLUMN approval_status ENUM('pending','approved','rejected') DEFAULT 'approved' AFTER options`);
+    } catch (e) { /* column already exists */ }
+    try {
+      await conn.query(`ALTER TABLE products ADD COLUMN approval_note TEXT AFTER approval_status`);
+    } catch (e) { /* column already exists */ }
+    try {
+      await conn.query(`ALTER TABLE products ADD COLUMN approved_by INT AFTER approval_note`);
+    } catch (e) { /* column already exists */ }
+    try {
+      await conn.query(`ALTER TABLE products ADD COLUMN approved_at TIMESTAMP NULL AFTER approved_by`);
+    } catch (e) { /* column already exists */ }
+    try {
+      await conn.query(`ALTER TABLE products ADD COLUMN features JSON AFTER options`);
+    } catch (e) { /* column already exists */ }
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS payment_data (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        owner_id INT NOT NULL,
+        name VARCHAR(255) NOT NULL,
+        brand VARCHAR(100),
+        category VARCHAR(100),
+        price DECIMAL(12,2) NOT NULL,
+        originalPrice DECIMAL(12,2),
+        discount DECIMAL(12,2) DEFAULT 0,
+        rating DECIMAL(3,2) DEFAULT 0,
+        reviews INT DEFAULT 0,
+        image VARCHAR(500),
+        images JSON,
+        inStock BOOLEAN DEFAULT TRUE,
+        description TEXT,
+        features JSON,
+        colors JSON,
+        options JSON,
+        status VARCHAR(50) DEFAULT 'completed',
+        paymentMethod VARCHAR(50),
+        transactionId VARCHAR(255),
+        amountPaid DECIMAL(12,2),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_owner_created (owner_id, created_at),
+        INDEX idx_owner_status (owner_id, status),
+        FULLTEXT INDEX ft_payment_data (name, brand, category)
+      )
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS orders_data (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        owner_id INT NOT NULL,
+        name VARCHAR(255) NOT NULL,
+        brand VARCHAR(100),
+        category VARCHAR(100),
+        price DECIMAL(12,2) NOT NULL,
+        originalPrice DECIMAL(12,2),
+        discount DECIMAL(12,2) DEFAULT 0,
+        rating DECIMAL(3,2) DEFAULT 0,
+        reviews INT DEFAULT 0,
+        image VARCHAR(500),
+        images JSON,
+        inStock BOOLEAN DEFAULT TRUE,
+        description TEXT,
+        features JSON,
+        colors JSON,
+        options JSON,
+        orderNumber VARCHAR(50),
+        orderStatus VARCHAR(50) DEFAULT 'pending',
+        paymentStatus VARCHAR(50) DEFAULT 'pending',
+        quantity INT DEFAULT 1,
+        customerName VARCHAR(100),
+        customerPhone VARCHAR(20),
+        shippingAddress JSON,
+        trackingNumber VARCHAR(255),
+        notes TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_owner_created (owner_id, created_at),
+        INDEX idx_owner_status (owner_id, orderStatus),
+        FULLTEXT INDEX ft_orders_data (name, brand, category, orderNumber)
+      )
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS sellers (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        business_name VARCHAR(255) NOT NULL,
+        owner_name VARCHAR(255) NOT NULL,
+        email VARCHAR(255) NOT NULL,
+        phone VARCHAR(20) NOT NULL,
+        gst_number VARCHAR(20),
+        pan_number VARCHAR(20),
+        address_line1 VARCHAR(255),
+        address_line2 VARCHAR(255),
+        city VARCHAR(100),
+        state VARCHAR(100),
+        postal_code VARCHAR(10),
+        country VARCHAR(50) DEFAULT 'India',
+        rating DECIMAL(3,2) DEFAULT 0,
+        total_products INT DEFAULT 0,
+        is_verified BOOLEAN DEFAULT FALSE,
+        status ENUM('active','inactive','suspended') DEFAULT 'active',
+        company_logo VARCHAR(500),
+        business_registration_number VARCHAR(100),
+        business_category VARCHAR(100),
+        website VARCHAR(255),
+        business_description TEXT,
+        bank_account_number VARCHAR(50),
+        bank_ifsc VARCHAR(20),
+        bank_holder_name VARCHAR(255),
+        bank_name VARCHAR(100),
+        upi_id VARCHAR(100),
+        profile_status ENUM('pending','approved','rejected') DEFAULT 'pending',
+        profile_rejection_reason TEXT,
+        approved_at TIMESTAMP NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_user (user_id),
+        INDEX idx_status (status),
+        INDEX idx_verified (is_verified),
+        INDEX idx_profile_status (profile_status),
+        FULLTEXT INDEX ft_sellers (business_name, owner_name, email)
+      )
+    `);
+
+    const sellerCols = [
+      ['company_logo', 'VARCHAR(500)'],
+      ['business_registration_number', 'VARCHAR(100)'],
+      ['business_category', 'VARCHAR(100)'],
+      ['website', 'VARCHAR(255)'],
+      ['business_description', 'TEXT'],
+      ['bank_account_number', 'VARCHAR(50)'],
+      ['bank_ifsc', 'VARCHAR(20)'],
+      ['bank_holder_name', 'VARCHAR(255)'],
+      ['bank_name', 'VARCHAR(100)'],
+      ['upi_id', 'VARCHAR(100)'],
+      ['profile_status', "ENUM('pending','approved','rejected') DEFAULT 'pending'"],
+      ['profile_rejection_reason', 'TEXT'],
+      ['approved_at', 'TIMESTAMP NULL'],
+    ];
+    for (const [col, def] of sellerCols) {
+      await conn.query(`ALTER TABLE sellers ADD COLUMN ${col} ${def}`).catch(() => {});
+    }
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS refunds (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        return_request_id INT NOT NULL,
+        order_id INT NOT NULL,
+        customer_id INT NOT NULL,
+        refund_amount DECIMAL(12,2) NOT NULL,
+        refund_method ENUM('original_payment_method','bank_transfer','wallet','store_credit') DEFAULT 'original_payment_method',
+        bank_holder_name VARCHAR(255),
+        bank_account_number VARCHAR(50),
+        bank_ifsc VARCHAR(20),
+        bank_name VARCHAR(100),
+        transaction_id VARCHAR(100),
+        refund_status ENUM('pending','processing','completed','failed','cancelled') DEFAULT 'pending',
+        refund_reason TEXT,
+        processed_by INT,
+        processed_at DATETIME,
+        expected_refund_date DATE,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_return (return_request_id),
+        INDEX idx_order (order_id),
+        INDEX idx_customer (customer_id),
+        INDEX idx_status (refund_status)
+      )
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS return_policies (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        product_id INT NOT NULL,
+        is_return_available BOOLEAN DEFAULT TRUE,
+        return_window_days INT DEFAULT 7,
+        replacement_available BOOLEAN DEFAULT TRUE,
+        exchange_available BOOLEAN DEFAULT TRUE,
+        pickup_available BOOLEAN DEFAULT TRUE,
+        refundable BOOLEAN DEFAULT TRUE,
+        return_conditions JSON,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE INDEX idx_product (product_id)
+      )
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS exchanges (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        return_request_id INT NOT NULL,
+        old_product_id INT NOT NULL,
+        new_product_id INT NOT NULL,
+        exchange_reason TEXT,
+        additional_amount DECIMAL(12,2) DEFAULT 0,
+        exchange_status ENUM('pending','approved','shipped','delivered','cancelled') DEFAULT 'pending',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_return (return_request_id),
+        INDEX idx_old_product (old_product_id),
+        INDEX idx_new_product (new_product_id),
+        INDEX idx_status (exchange_status)
+      )
+    `);
 
     console.log('[DB] All tables created/verified');
   } catch (error) {

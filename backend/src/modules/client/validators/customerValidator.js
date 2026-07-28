@@ -10,7 +10,7 @@ exports.customerValidation = [
   body('companyName').optional().isString(),
   body('gstNumber').optional().isString(),
   body('addresses').optional().isArray().withMessage('Addresses must be an array'),
-  body('fieldSalesOfficer').optional().isMongoId().withMessage('Invalid FSO ID'),
+  body('fieldSalesOfficer').optional().isInt({ min: 1 }).withMessage('Invalid FSO ID'),
   body('source').optional().isIn(['walk_in', 'referral', 'online', 'cold_call', 'exhibition', 'other']).withMessage('Invalid source'),
 ];
 
@@ -30,7 +30,7 @@ exports.noteValidation = [
 ];
 
 exports.assignFsoValidation = [
-  body('fieldSalesOfficer').isMongoId().withMessage('Valid FSO ID required'),
+  body('fieldSalesOfficer').isInt({ min: 1 }).withMessage('Valid FSO ID required'),
 ];
 
 exports.updateContactValidation = [

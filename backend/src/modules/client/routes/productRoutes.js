@@ -3,7 +3,7 @@ const router = express.Router();
 const productController = require('../controllers/productController');
 const { protect, authorize } = require('../../../middleware/auth');
 const { validate } = require('../../../middleware/validate');
-const { productValidation, stockUpdateValidation, bulkUpdateValidation } = require('../validators/productValidator');
+const { productValidation, productUpdateValidation, stockUpdateValidation, bulkUpdateValidation } = require('../validators/productValidator');
 
 router.use(protect);
 
@@ -17,7 +17,7 @@ router.get('/:id', authorize('client', 'admin'), productController.getProduct);
 
 router.post('/', authorize('client', 'admin'), productValidation, validate, productController.createProduct);
 router.put('/bulk', authorize('client', 'admin'), bulkUpdateValidation, validate, productController.bulkUpdateProducts);
-router.put('/:id', authorize('client', 'admin'), productValidation, validate, productController.updateProduct);
+router.put('/:id', authorize('client', 'admin'), productUpdateValidation, validate, productController.updateProduct);
 router.delete('/:id', authorize('client', 'admin'), productController.deleteProduct);
 router.put('/:id/stock', authorize('client', 'admin'), stockUpdateValidation, validate, productController.updateStock);
 

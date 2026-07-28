@@ -20,5 +20,5 @@ exports.customerProfileValidation = [
 ];
 
 exports.wishlistValidation = [
-  body('productId').isMongoId().withMessage('Valid product ID is required'),
+  body('productId').isInt({ min: 1 }).withMessage('Valid product ID is required'),
 ];

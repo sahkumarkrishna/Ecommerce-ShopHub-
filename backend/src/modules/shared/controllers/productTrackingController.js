@@ -166,9 +166,30 @@ exports.getFsoTracking = asyncHandler(async (req, res, next) => {
   const total = await ProductTracking.countDocuments(where, params);
   const events = await ProductTracking.find(where, params, { orderBy: 'created_at DESC', limit: limitNum, offset: skip });
 
+  const Order = require('../../../models/Order');
+  const Product = require('../../../models/Product');
+  const User = require('../../../models/User');
+
+  const enriched = await Promise.all(events.map(async (e) => {
+    const result = { ...e };
+    if (e.entityType === 'order' && e.entityId) {
+      const order = await Order.findById(e.entityId);
+      result.order = order ? { orderNumber: order.orderNumber } : null;
+    }
+    if (e.entityType === 'product' && e.entityId) {
+      const product = await Product.findById(e.entityId);
+      result.product = product ? { name: product.name } : null;
+    }
+    if (e.performedBy_id) {
+      const user = await User.findById(e.performedBy_id);
+      result.performedBy = user ? { name: user.name } : null;
+    }
+    return result;
+  }));
+
   res.status(200).json({
     success: true,
-    data: events,
+    data: enriched,
     total,
     page: pageNum,
     totalPages: Math.ceil(total / limitNum),
@@ -211,6 +232,9 @@ exports.getCustomerOrderTracking = asyncHandler(async (req, res, next) => {
         trackingNumber: order.trackingNumber,
         shippedAt: order.shippedAt,
         deliveredAt: order.deliveredAt,
+        expectedDeliveryDate: order.expectedDeliveryDate,
+        created_at: order.created_at,
+        total: order.total,
       },
       events,
     },

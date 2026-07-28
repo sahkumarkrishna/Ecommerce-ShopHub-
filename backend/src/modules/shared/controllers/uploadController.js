@@ -21,8 +21,8 @@ exports.uploadProductImages = asyncHandler(async (req, res, next) => {
 
   const images = typeof product.images === 'string' ? JSON.parse(product.images) : (product.images || []);
   const totalExisting = images.length + req.files.length;
-  if (totalExisting > 4) {
-    return next(new ErrorResponse('Maximum 4 images allowed per product', 400));
+  if (totalExisting > 10) {
+    return next(new ErrorResponse('Maximum 10 images allowed per product', 400));
   }
 
   const newImages = [];

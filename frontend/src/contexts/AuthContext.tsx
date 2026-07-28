@@ -6,7 +6,7 @@ type LoginRole = "customer" | "client" | "fso" | "super_admin"
 interface AuthContextType {
   user: User | null
   loading: boolean
-  login: (email: string, password: string, role: LoginRole, rememberMe?: boolean) => Promise<void>
+  login: (email: string, password: string, role: LoginRole, rememberMe?: boolean) => Promise<User>
   register: (data: {
     name: string
     email: string
@@ -48,7 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     fetchUser()
   }, [fetchUser])
 
-  const login = async (email: string, password: string, role: LoginRole, rememberMe?: boolean) => {
+  const login = async (email: string, password: string, role: LoginRole, rememberMe?: boolean): Promise<User> => {
     let res
     if (role === "customer") {
       res = await api.customerLogin(email, password, rememberMe)
@@ -57,6 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     localStorage.setItem("token", res.token)
     setUser(res.user)
+    return res.user
   }
 
   const register = async (data: {

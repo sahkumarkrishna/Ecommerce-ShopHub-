@@ -12,15 +12,16 @@ exports.createTicket = asyncHandler(async (req, res, next) => {
   }
 
   const ticket = await SupportTicket.create({
-    user: req.user.id,
+    user_id: req.user.id,
+    ticketNumber: await SupportTicket.generateTicketNumber(),
     category,
     priority: priority || 'medium',
     subject,
     description,
-    order,
-    product,
-    attachments,
-    tags,
+    order_id: order || null,
+    product_id: product || null,
+    attachments: attachments ? JSON.stringify(attachments) : null,
+    tags: tags ? JSON.stringify(tags) : null,
   });
 
   res.status(201).json({ success: true, data: ticket });
@@ -29,7 +30,7 @@ exports.createTicket = asyncHandler(async (req, res, next) => {
 exports.getMyTickets = asyncHandler(async (req, res, next) => {
   const { page = 1, limit = 20, status, priority, category, sort = '-created_at' } = req.query;
 
-  const conditions = ['user = ?'];
+  const conditions = ['user_id = ?'];
   const params = [req.user.id];
   if (status) { conditions.push('status = ?'); params.push(status); }
   if (priority) { conditions.push('priority = ?'); params.push(priority); }
@@ -64,7 +65,7 @@ exports.getAllTickets = asyncHandler(async (req, res, next) => {
   if (status) { conditions.push('status = ?'); params.push(status); }
   if (priority) { conditions.push('priority = ?'); params.push(priority); }
   if (category) { conditions.push('category = ?'); params.push(category); }
-  if (assignedTo) { conditions.push('assignedTo = ?'); params.push(assignedTo); }
+  if (assignedTo) { conditions.push('assignedTo_id = ?'); params.push(assignedTo); }
   if (search) {
     conditions.push('(subject LIKE ? OR ticketNumber LIKE ? OR description LIKE ?)');
     params.push(`%${search}%`, `%${search}%`, `%${search}%`);
@@ -99,7 +100,7 @@ exports.getTicketById = asyncHandler(async (req, res, next) => {
   }
 
   const isAdmin = ['admin', 'super_admin'].includes(req.user.role);
-  const isOwner = String(ticket.user) === String(req.user.id);
+  const isOwner = String(ticket.user_id_id) === String(req.user.id);
 
   if (!isAdmin && !isOwner) {
     return next(new ErrorResponse('Not authorized to access this ticket', 403));
@@ -122,7 +123,7 @@ exports.addMessage = asyncHandler(async (req, res, next) => {
   }
 
   const isAdmin = ['admin', 'super_admin'].includes(req.user.role);
-  const isOwner = String(ticket.user) === String(req.user.id);
+  const isOwner = String(ticket.user_id) === String(req.user.id);
 
   if (!isAdmin && !isOwner) {
     return next(new ErrorResponse('Not authorized to access this ticket', 403));
@@ -132,26 +133,15 @@ exports.addMessage = asyncHandler(async (req, res, next) => {
     return next(new ErrorResponse('Only admins can add internal notes', 403));
   }
 
-  const message = {
-    sender: req.user.id,
-    content,
-    attachments,
-    isInternal: isInternal || false,
-    createdAt: new Date(),
-  };
-
-  const updateData = { messages: [...(ticket.messages || []), message] };
+  const result = await SupportTicket.addMessage(req.params.id, req.user.id, content, isInternal || false, attachments || []);
 
   if (ticket.status === 'open' && isOwner) {
-    updateData.status = 'in_progress';
+    await SupportTicket.update(ticket.id, { status: 'in_progress' });
   }
 
-  await SupportTicket.update(ticket.id, updateData);
-
   const updatedTicket = await SupportTicket.findById(ticket.id);
-  const lastMessage = updatedTicket.messages[updatedTicket.messages.length - 1];
 
-  res.status(201).json({ success: true, data: lastMessage });
+  res.status(201).json({ success: true, data: { id: result.id, sender_id: req.user.id, content, isInternal: isInternal || false, created_at: new Date() } });
 });
 
 exports.assignTicket = asyncHandler(async (req, res, next) => {
@@ -167,7 +157,7 @@ exports.assignTicket = asyncHandler(async (req, res, next) => {
     return next(new ErrorResponse('Ticket not found', 404));
   }
 
-  const updateData = { assignedTo, assignedAt: new Date() };
+  const updateData = { assignedTo_id: assignedTo, assignedAt: new Date() };
 
   if (ticket.status === 'open') {
     updateData.status = 'in_progress';
@@ -186,7 +176,7 @@ exports.assignTicket = asyncHandler(async (req, res, next) => {
   });
 
   await Notification.create({
-    recipient: ticket.user,
+    recipient: ticket.user_id,
     type: 'ticket_update',
     title: 'Ticket Updated',
     message: `Your ticket ${ticket.ticketNumber} has been assigned to an agent.`,
@@ -215,7 +205,7 @@ exports.updateStatus = asyncHandler(async (req, res, next) => {
   }
 
   const isAdmin = ['admin', 'super_admin'].includes(req.user.role);
-  const isOwner = String(ticket.user) === String(req.user.id);
+  const isOwner = String(ticket.user_id) === String(req.user.id);
 
   if (!isAdmin && !isOwner) {
     return next(new ErrorResponse('Not authorized to update this ticket', 403));
@@ -269,7 +259,7 @@ exports.escalateTicket = asyncHandler(async (req, res, next) => {
     escalationLevel: (ticket.escalationLevel || 0) + 1,
   };
 
-  if ((ticket.escalationLevel || 0) + 1 >= 3 && !ticket.assignedTo) {
+  if ((ticket.escalationLevel || 0) + 1 >= 3 && !ticket.assignedTo_id) {
     updateData.status = 'in_progress';
   }
 
@@ -278,16 +268,16 @@ exports.escalateTicket = asyncHandler(async (req, res, next) => {
   const updatedTicket = await SupportTicket.findById(ticket.id);
 
   await Notification.create({
-    recipient: ticket.user,
+    recipient: ticket.user_id,
     type: 'ticket_escalated',
     title: 'Ticket Escalated',
     message: `Your ticket ${ticket.ticketNumber} has been escalated to ${updateData.priority} priority.`,
     data: { ticketId: ticket.id },
   });
 
-  if (ticket.assignedTo) {
+  if (ticket.assignedTo_id) {
     await Notification.create({
-      recipient: ticket.assignedTo,
+      recipient: ticket.assignedTo_id,
       type: 'ticket_escalated',
       title: 'Ticket Escalated',
       message: `Ticket ${ticket.ticketNumber} has been escalated to ${updateData.priority} priority.`,
@@ -308,7 +298,7 @@ exports.closeTicket = asyncHandler(async (req, res, next) => {
   }
 
   const isAdmin = ['admin', 'super_admin'].includes(req.user.role);
-  const isOwner = String(ticket.user) === String(req.user.id);
+  const isOwner = String(ticket.user_id) === String(req.user.id);
 
   if (!isAdmin && !isOwner) {
     return next(new ErrorResponse('Not authorized to close this ticket', 403));

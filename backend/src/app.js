@@ -16,9 +16,10 @@ const seedSuperAdmin = require('./config/seedAdmin');
 const { authRoutes, notificationRoutes, chatRoutes, stripeRoutes, uploadRoutes, addressRoutes, publicRoutes, categoryRoutes, reviewRoutes, productTrackingRoutes } = require('./modules/shared');
 const { customerAuthRoutes, customerRoutes: customerServiceRoutes } = require('./modules/customer');
 const { customerReturnRoutes, adminReturnRoutes } = require('./modules/customer/routes/returnRoutes');
-const { productRoutes, orderRoutes, customerRoutes, commissionRoutes, cartRoutes, paymentRoutes: clientPaymentRoutes } = require('./modules/client');
+const { productRoutes, orderRoutes, customerRoutes, commissionRoutes, cartRoutes, paymentRoutes: clientPaymentRoutes, paymentDataRoutes, ordersDataRoutes, sellerRoutes, refundRoutes, returnPolicyRoutes, exchangeRoutes } = require('./modules/client');
 const { adminRoutes } = require('./modules/superAdmin');
-const { fsoOrderRoutes, fsoCustomerRoutes, fsoCommissionRoutes, fsoProductRoutes, fsoVisitRoutes } = require('./modules/fieldSalesOfficer');
+const { fsoRoutes } = require('./modules/fieldSalesOfficer');
+
 const { gamificationRoutes } = require('./modules/gamification');
 const { reportRoutes } = require('./modules/reports');
 const { incentiveRoutes } = require('./modules/incentive');
@@ -119,17 +120,19 @@ app.use('/api/v1/customers', customerRoutes);
 app.use('/api/v1/commissions', commissionRoutes);
 app.use('/api/v1/cart', cartRoutes);
 app.use('/api/v1/payments', clientPaymentRoutes);
-
-// FSO module (FSO-specific endpoints at separate paths)
-app.use('/api/v1/fso/orders', fsoOrderRoutes);
-app.use('/api/v1/fso/customers', fsoCustomerRoutes);
-app.use('/api/v1/fso/commissions', fsoCommissionRoutes);
-app.use('/api/v1/fso/visits', fsoVisitRoutes);
-app.use('/api/v1/fso', fsoProductRoutes);
+app.use('/api/v1/payment-data', paymentDataRoutes);
+app.use('/api/v1/orders-data', ordersDataRoutes);
+app.use('/api/v1/sellers', sellerRoutes);
+app.use('/api/v1/refunds', refundRoutes);
+app.use('/api/v1/return-policies', returnPolicyRoutes);
+app.use('/api/v1/exchanges', exchangeRoutes);
 
 // Admin
 app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1/returns', adminReturnRoutes);
+
+// FSO module
+app.use('/api/v1/fso', fsoRoutes);
 
 // Incentives & Referrals
 app.use('/api/v1/incentives', incentiveRoutes);

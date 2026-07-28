@@ -10,6 +10,29 @@ import { Eye, Trash2, Search } from "lucide-react"
 
 const INPUT = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
 
+interface CustomerAddress {
+  id: number
+  name: string
+  addressLine1: string
+  addressLine2?: string
+  city: string
+  state: string
+  postalCode: string
+  country: string
+  type: string
+  isDefault: boolean
+}
+
+interface PaymentMethod {
+  id: string
+  type: string
+  last4?: string
+  brand?: string
+  upiId?: string
+  label?: string
+  isDefault?: boolean
+}
+
 interface CustomerData {
   id: number
   name: string
@@ -20,6 +43,11 @@ interface CustomerData {
   status: string
   totalSpent?: number
   totalOrders?: number
+  avatar?: string | null
+  dateOfBirth?: string | null
+  gender?: string | null
+  savedPaymentMethods?: PaymentMethod[]
+  addresses?: CustomerAddress[]
   client?: { name: string; company?: string } | null
   fieldSalesOfficer?: { name: string } | null
 }
@@ -42,6 +70,7 @@ export default function CustomersPage() {
   const [statusFilter, setStatusFilter] = useState("")
   const [typeFilter, setTypeFilter] = useState("")
   const [viewCustomer, setViewCustomer] = useState<CustomerData | null>(null)
+  const [_viewLoading, setViewLoading] = useState(false)
 
   const fetchCustomers = useCallback(async () => {
     setLoading(true)
@@ -73,6 +102,18 @@ export default function CustomersPage() {
       fetchCustomers()
     } catch (e: unknown) {
       toast(e instanceof Error ? e.message : "Failed to delete", "error")
+    }
+  }
+
+  const handleViewCustomer = async (c: CustomerData) => {
+    setViewLoading(true)
+    try {
+      const res = await api.get<{ data: CustomerData }>(`/admin/customers/${c.id}`)
+      setViewCustomer(res.data as any)
+    } catch {
+      setViewCustomer(c)
+    } finally {
+      setViewLoading(false)
     }
   }
 
@@ -122,7 +163,7 @@ export default function CustomersPage() {
       <DataTable columns={columns} data={customers} total={total} totalPages={totalPages} currentPage={page} onPageChange={setPage} loading={loading}
         actions={(c) => (
           <div className="flex items-center justify-end gap-1">
-            <Button variant="ghost" size="icon" onClick={() => setViewCustomer(c as unknown as CustomerData)}><Eye className="size-4" /></Button>
+            <Button variant="ghost" size="icon" onClick={() => handleViewCustomer(c as unknown as CustomerData)}><Eye className="size-4" /></Button>
             <Button variant="ghost" size="icon" onClick={() => handleDelete((c as unknown as CustomerData).id)}><Trash2 className="size-4 text-red-500" /></Button>
           </div>
         )}
@@ -130,10 +171,65 @@ export default function CustomersPage() {
 
       <Modal open={!!viewCustomer} onClose={() => setViewCustomer(null)} title="Customer Details" size="lg">
         {viewCustomer && (
-          <div className="grid grid-cols-2 gap-4">
-            {[["Name", viewCustomer.name], ["Email", viewCustomer.email], ["Phone", viewCustomer.phone || "-"], ["Type", viewCustomer.type || "-"], ["Tier", viewCustomer.tier || "-"], ["Status", viewCustomer.status], ["Total Spent", formatCurrency(viewCustomer.totalSpent || 0)], ["Total Orders", String(viewCustomer.totalOrders || 0)], ["Client", viewCustomer.client?.name || "-"], ["Client Company", viewCustomer.client?.company || "-"], ["Assigned FSO", viewCustomer.fieldSalesOfficer?.name || "-"]].map(([l, v]) => (
-              <div key={l} className="space-y-1"><p className="text-xs text-muted-foreground">{l}</p><p className="text-sm font-medium">{v}</p></div>
-            ))}
+          <div className="space-y-6">
+            <div className="flex items-center gap-4">
+              <div className="flex size-16 items-center justify-center rounded-full bg-gradient-to-br from-primary/10 to-primary/5 text-2xl font-bold text-primary overflow-hidden border-2 border-white shadow">
+                {viewCustomer.avatar ? (
+                  <img src={viewCustomer.avatar} alt={viewCustomer.name} className="size-full object-cover" />
+                ) : (
+                  viewCustomer.name?.charAt(0)?.toUpperCase() || "?"
+                )}
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold">{viewCustomer.name}</h3>
+                <p className="text-sm text-muted-foreground">{viewCustomer.email}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              {[["Name", viewCustomer.name], ["Email", viewCustomer.email], ["Phone", viewCustomer.phone || "-"], ["Type", viewCustomer.type || "-"], ["Tier", viewCustomer.tier || "-"], ["Status", viewCustomer.status], ["Total Spent", formatCurrency(viewCustomer.totalSpent || 0)], ["Total Orders", String(viewCustomer.totalOrders || 0)], ["Gender", viewCustomer.gender || "-"], ["Date of Birth", viewCustomer.dateOfBirth ? new Date(viewCustomer.dateOfBirth).toLocaleDateString("en-IN", { year: "numeric", month: "long", day: "numeric" }) : "-"], ["Client", viewCustomer.client?.name || "-"], ["Client Company", viewCustomer.client?.company || "-"], ["Assigned FSO", viewCustomer.fieldSalesOfficer?.name || "-"]].map(([l, v]) => (
+                <div key={l} className="space-y-1"><p className="text-xs text-muted-foreground">{l}</p><p className="text-sm font-medium">{v}</p></div>
+              ))}
+            </div>
+
+            {viewCustomer.addresses && viewCustomer.addresses.length > 0 && (
+              <div>
+                <h4 className="text-sm font-semibold mb-2">Addresses</h4>
+                <div className="space-y-2">
+                  {viewCustomer.addresses.map((addr) => (
+                    <div key={addr.id} className={`rounded-lg border p-3 text-sm ${addr.isDefault ? "border-primary/30 bg-primary/5" : "border-gray-100"}`}>
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="font-medium">{addr.name || "Address"}</span>
+                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500 uppercase">{addr.type}</span>
+                        {addr.isDefault && <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">Default</span>}
+                      </div>
+                      <p className="text-xs text-gray-600">{addr.addressLine1}{addr.addressLine2 ? `, ${addr.addressLine2}` : ""}</p>
+                      <p className="text-xs text-gray-600">{[addr.city, addr.state, addr.postalCode].filter(Boolean).join(", ")}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {viewCustomer.savedPaymentMethods && viewCustomer.savedPaymentMethods.length > 0 && (
+              <div>
+                <h4 className="text-sm font-semibold mb-2">Payment Methods</h4>
+                <div className="space-y-2">
+                  {viewCustomer.savedPaymentMethods.map((pm) => (
+                    <div key={pm.id} className={`flex items-center gap-3 rounded-lg border p-3 text-sm ${pm.isDefault ? "border-primary/30 bg-primary/5" : "border-gray-100"}`}>
+                      <span className="text-lg">{pm.type === "card" ? "💳" : pm.type === "upi" ? "📱" : "💰"}</span>
+                      <div>
+                        <p className="font-medium">
+                          {pm.type === "card" ? `${pm.brand || "Card"} ending ${pm.last4 || "****"}` : pm.type === "upi" ? pm.upiId : pm.type}
+                        </p>
+                        {pm.label && <p className="text-xs text-muted-foreground">{pm.label}</p>}
+                      </div>
+                      {pm.isDefault && <span className="ml-auto rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">Default</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Modal>

@@ -93,6 +93,14 @@ class BaseModel {
       if (val instanceof Date || Buffer.isBuffer(val)) return val;
       return (typeof val === 'object' && val !== null) ? JSON.stringify(val) : val;
     });
+    if (typeof query === 'object' && query !== null) {
+      const { where, values: whereValues } = this._buildWhere(query);
+      const [result] = await this.pool.query(
+        `UPDATE \`${this.tableName}\` SET ${setClause} WHERE ${where}`,
+        [...values, ...whereValues]
+      );
+      return result;
+    }
     const [result] = await this.pool.query(
       `UPDATE \`${this.tableName}\` SET ${setClause} WHERE ${query}`,
       [...values, ...params]
@@ -125,8 +133,8 @@ class BaseModel {
     return rows[0].count;
   }
 
-  async countDocuments(query = {}) {
-    return this.count(query);
+  async countDocuments(query = {}, params = []) {
+    return this.count(query, params);
   }
 
   async updateMany(query, data) {

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { api } from "@/lib/api"
 import { toast } from "@/hooks/use-toast"
-import { Plus, Eye, Trash2, Pause, Play, Send, Calendar } from "lucide-react"
+import { Eye, Trash2, Pause, Play, Send, Calendar } from "lucide-react"
 
 const LABEL = "block text-sm font-medium text-gray-700 mb-1"
 const INPUT = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
@@ -91,7 +91,7 @@ export default function CampaignsPage() {
   }
 
   const togglePause = async (c: CampaignData) => {
-    const endpoint = c.status === "active" ? "pause" : "resume"
+    const endpoint = c.status === "running" ? "pause" : "resume"
     try {
       await api.put(`/campaigns/${c.id}/${endpoint}`)
       toast(`Campaign ${endpoint}d`, "success")
@@ -144,10 +144,12 @@ export default function CampaignsPage() {
       <div className="flex flex-wrap items-center gap-3">
         <select className={INPUT + " w-auto"} value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}>
           <option value="">All Status</option>
-          <option value="active">Active</option>
+          <option value="draft">Draft</option>
+          <option value="scheduled">Scheduled</option>
+          <option value="running">Running</option>
           <option value="paused">Paused</option>
           <option value="completed">Completed</option>
-          <option value="draft">Draft</option>
+          <option value="cancelled">Cancelled</option>
         </select>
       </div>
 
@@ -156,9 +158,9 @@ export default function CampaignsPage() {
           const c = r as unknown as CampaignData
           return (
             <div className="flex items-center justify-end gap-1">
-              {(c.status === "active" || c.status === "draft") && (
-                <Button variant="ghost" size="icon" onClick={() => togglePause(c)} title={c.status === "active" ? "Pause" : "Resume"}>
-                  {c.status === "active" ? <Pause className="size-4 text-amber-500" /> : <Play className="size-4 text-emerald-500" />}
+              {(c.status === "running" || c.status === "paused") && (
+                <Button variant="ghost" size="icon" onClick={() => togglePause(c)} title={c.status === "running" ? "Pause" : "Resume"}>
+                  {c.status === "running" ? <Pause className="size-4 text-amber-500" /> : <Play className="size-4 text-emerald-500" />}
                 </Button>
               )}
               {c.status === "draft" && (

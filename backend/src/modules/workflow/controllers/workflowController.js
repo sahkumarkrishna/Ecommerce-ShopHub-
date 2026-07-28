@@ -52,7 +52,8 @@ exports.getWorkflows = asyncHandler(async (req, res, next) => {
 
   const pool = getPool();
   const [workflows] = await pool.query(
-    `SELECT w.*, u.name as creator_name, u.email as creator_email
+    `SELECT w.*, u.name as creator_name, u.email as creator_email,
+      (SELECT COUNT(*) FROM approval_requests a WHERE a.workflow_id = w.id) as trigger_count
      FROM workflows w
      LEFT JOIN users u ON w.createdBy_id = u.id
      ${whereClause}

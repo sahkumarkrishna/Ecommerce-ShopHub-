@@ -105,10 +105,6 @@ exports.customerLogin = asyncHandler(async (req, res, next) => {
     return next(new ErrorResponse('Invalid credentials', 401));
   }
 
-  if (user.role !== 'customer') {
-    return next(new ErrorResponse('Please use the appropriate login page for your role', 401));
-  }
-
   if (!user.isActive) {
     return next(new ErrorResponse('Your account has been deactivated. Please contact support.', 403));
   }

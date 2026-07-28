@@ -1,268 +1,472 @@
-# ShopHub - Backend Code Roadmap
+# ShopHub - Full Stack Code Roadmap
 
-> Complete architecture, API, database, and feature map for the Sales Management System backend.
+> Complete architecture, API, database, frontend, and feature map for the Sales Management System.
 
 ---
 
 ## Table of Contents
 
+### Backend
 1. [Tech Stack](#tech-stack)
-2. [Project Structure](#project-structure)
+2. [Backend Project Structure](#backend-project-structure)
 3. [Environment Config](#environment-config)
-4. [Database Models (15)](#database-models)
+4. [Database Tables (46)](#database-tables)
 5. [Authentication & Authorization](#authentication--authorization)
 6. [API Endpoints (100+)](#api-endpoints)
-7. [Modules Breakdown](#modules-breakdown)
+7. [Backend Modules Breakdown](#backend-modules-breakdown)
 8. [Real-Time Chat (Socket.io)](#real-time-chat)
 9. [Payment Integration](#payment-integration)
 10. [File Upload](#file-upload)
 11. [Email & SMS](#email--sms)
 12. [Security](#security)
 13. [Middleware Stack](#middleware-stack)
-14. [Frontend Integration Notes](#frontend-integration-notes)
+
+### Frontend
+14. [Frontend Tech Stack](#frontend-tech-stack)
+15. [Frontend Project Structure](#frontend-project-structure)
+16. [Frontend Architecture](#frontend-architecture)
+17. [Role-Based Routing](#role-based-routing)
+18. [Frontend State Management](#frontend-state-management)
+19. [Frontend Pages & Components](#frontend-pages--components)
+20. [Frontend API Layer](#frontend-api-layer)
+21. [Frontend Integration Notes](#frontend-integration-notes)
 
 ---
 
 ## Tech Stack
 
+### Backend
+
 | Layer | Technology |
 |-------|-----------|
 | Runtime | Node.js + Express 4.18 |
-| Database | MongoDB + Mongoose 8 |
+| Database | MySQL 8 + mysql2/promise (connection pool) |
 | Auth | JWT (30-day tokens, cookie + header) |
 | Real-time | Socket.io 4.8 |
 | Payments | Razorpay + Stripe |
 | File Storage | Cloudinary (with local fallback) |
 | SMS | Twilio |
 | Email | Nodemailer (Gmail SMTP) |
-| Security | Helmet, XSS-Clean, HPP, Mongo-Sanitize, Rate-Limiting |
-| Validation | Express-Validator |
+| Security | Helmet, XSS-Clean, HPP, Rate-Limiting, CORS |
+| Validation | Express-Validator + Zod |
 | File Upload | Multer (10MB limit) |
+| QR Codes | qrcode |
+
+### Frontend
+
+| Layer | Technology |
+|-------|-----------|
+| Framework | React 19.2 + TypeScript 6 |
+| Build Tool | Vite 8.1 |
+| Styling | Tailwind CSS 4.3 |
+| UI Library | shadcn/ui (base-nova style) |
+| Routing | React Router DOM 7.18 |
+| Validation | Zod 4.4 |
+| Real-time | Socket.io-client 4.8 |
+| Icons | Lucide React + React Icons |
+| Font | Geist Variable |
 
 ---
 
-## Project Structure
+## Backend Project Structure
 
 ```
 backend/
-├── .env / .env.example
+├── .env                            # Environment variables (gitignored)
+├── .env.example                    # Template for env vars
+├── .gitignore
 ├── package.json
-├── uploads/                    # Local file storage fallback
+├── package-lock.json
+├── uploads/                        # Local file storage fallback
+│   ├── .gitkeep
+│   ├── avatars/                    # User avatar uploads
+│   └── products/                   # Product image uploads
 └── src/
-    ├── app.js                  # Express app + all middleware + route mounting
-    ├── server.js               # HTTP server + Socket.io init
+    ├── app.js                      # Express app + all middleware + 43 route mounts
+    ├── server.js                   # HTTP server + Socket.io init + graceful shutdown
     ├── config/
-    │   ├── db.js               # MongoDB connection
-    │   ├── env.js              # Environment variable loader
-    │   └── seedAdmin.js        # Auto-seed super_admin on startup
+    │   ├── db.js                   # MySQL connection pool + auto-create 46 tables
+    │   ├── env.js                  # Environment variable loader
+    │   └── seedAdmin.js            # Auto-seed super_admin on startup
     ├── middleware/
-    │   ├── auth.js             # protect, authorize, optionalAuth, ownerOrAdmin, clientOwnsResource, fsoOwnsResource
-    │   ├── errorHandler.js     # Global error handler (CastError, duplicate, JWT, Multer)
-    │   ├── upload.js           # Multer config (images, PDFs, docs)
-    │   └── validate.js         # Express-validator wrapper + custom Indian validators (GST, PAN, PIN, Phone)
-    ├── models/                 # 15 Mongoose models
+    │   ├── auth.js                 # protect, authorize, optionalAuth, ownerOrAdmin, clientOwnsResource, fsoOwnsResource
+    │   ├── errorHandler.js         # Global error handler (CastError, duplicate, JWT, Multer)
+    │   ├── upload.js               # Multer config (images, PDFs, docs)
+    │   ├── validate.js             # Express-validator wrapper + Indian validators (GST, PAN, PIN, Phone)
+    │   └── validateZod.js          # Zod schema validation middleware
+    ├── models/                     # 46 MySQL model files (auto-created tables)
+    │   ├── base.js                 # Base model utilities
+    │   ├── User.js                 # Auth & profile (5 roles)
+    │   ├── Customer.js             # B2B/CRM customer
+    │   ├── Product.js              # Product catalog
+    │   ├── Category.js             # Hierarchical categories
+    │   ├── Cart.js                 # Shopping cart + wishlist
+    │   ├── Order.js                # Orders with status flow
+    │   ├── Payment.js              # Payment tracking
+    │   ├── Commission.js           # FSO commission tracking
+    │   ├── Review.js               # Product reviews
+    │   ├── Notification.js         # Push notifications
+    │   ├── Chat.js                 # Real-time chat
+    │   ├── Visit.js                # FSO field visits
+    │   ├── ProductTracking.js      # Audit log
+    │   ├── ReturnRequest.js        # Return/refund requests
+    │   ├── PlatformSettings.js     # Singleton platform config
+    │   ├── Refund.js               # Refund management
+    │   ├── ReturnPolicy.js         # Return policy rules
+    │   ├── Exchange.js             # Product exchanges
+    │   ├── Seller.js               # Seller management
+    │   ├── PaymentData.js          # Payment data storage
+    │   ├── OrdersData.js           # Orders data storage
+    │   ├── Campaign.js             # Marketing campaigns
+    │   ├── Lead.js                 # Sales leads
+    │   ├── Workflow.js             # Automation workflows
+    │   ├── SupportTicket.js        # Support tickets
+    │   ├── CMSPage.js              # CMS content pages
+    │   ├── Wallet.js               # User wallets
+    │   ├── WalletTransaction.js    # Wallet transactions
+    │   ├── WithdrawalRequest.js    # Withdrawal requests
+    │   ├── IncentiveRule.js        # Incentive rules
+    │   ├── IncentivePayout.js      # Incentive payouts
+    │   ├── Referral.js             # Referral tracking
+    │   ├── AuditLog.js             # System audit logs
+    │   ├── ApprovalRequest.js      # Workflow approvals
+    │   ├── Verification.js         # KYC/OTP verification
+    │   ├── Badge.js                # Gamification badges
+    │   ├── Achievement.js          # User achievements
+    │   ├── Leaderboard.js          # Leaderboard rankings
+    │   ├── Mission.js              # Gamification missions
+    │   ├── UserMission.js          # User mission progress
+    │   ├── Streak.js               # Daily streak tracking
+    │   ├── BusinessUnit.js         # Organization business units
+    │   ├── RegionalOffice.js       # Regional offices
+    │   ├── Branch.js               # Branch offices
+    │   └── Territory.js            # Sales territories
     ├── modules/
-    │   ├── shared/             # Auth, Chat, Notifications, Upload, Categories, Reviews, Tracking, Stripe, Addresses, Public
-    │   ├── client/             # Products, Orders, Customers, Commissions, Cart, Payments
-    │   ├── customer/           # Customer Auth, Self-service, Returns
-    │   ├── fieldSalesOfficer/  # FSO Orders, Customers, Commissions, Products, Visits
-    │   └── superAdmin/         # Admin Dashboard, User/Order/Product/Payment/Commission management, Settings
+    │   ├── shared/                 # 10 controllers, 10 routes, 3 validators
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   ├── authController.js
+    │   │   │   ├── chatController.js
+    │   │   │   ├── notificationController.js
+    │   │   │   ├── categoryController.js
+    │   │   │   ├── reviewController.js
+    │   │   │   ├── uploadController.js
+    │   │   │   ├── stripeController.js
+    │   │   │   ├── addressController.js
+    │   │   │   ├── publicController.js
+    │   │   │   └── productTrackingController.js
+    │   │   ├── routes/
+    │   │   │   ├── authRoutes.js
+    │   │   │   ├── chatRoutes.js
+    │   │   │   ├── notificationRoutes.js
+    │   │   │   ├── categoryRoutes.js
+    │   │   │   ├── reviewRoutes.js
+    │   │   │   ├── uploadRoutes.js
+    │   │   │   ├── stripeRoutes.js
+    │   │   │   ├── addressRoutes.js
+    │   │   │   ├── publicRoutes.js
+    │   │   │   └── productTrackingRoutes.js
+    │   │   └── validators/
+    │   │       ├── authValidator.js
+    │   │       ├── chatValidator.js
+    │   │       └── reviewValidator.js
+    │   ├── client/                 # 12 controllers, 11 routes, 12 validators
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   ├── productController.js
+    │   │   │   ├── orderController.js
+    │   │   │   ├── customerController.js
+    │   │   │   ├── commissionController.js
+    │   │   │   ├── cartController.js
+    │   │   │   ├── paymentController.js
+    │   │   │   ├── paymentDataController.js
+    │   │   │   ├── ordersDataController.js
+    │   │   │   ├── sellerController.js
+    │   │   │   ├── refundController.js
+    │   │   │   ├── returnPolicyController.js
+    │   │   │   └── exchangeController.js
+    │   │   ├── routes/
+    │   │   │   ├── productRoutes.js
+    │   │   │   ├── orderRoutes.js
+    │   │   │   ├── customerRoutes.js
+    │   │   │   ├── commissionRoutes.js
+    │   │   │   ├── cartRoutes.js
+    │   │   │   ├── paymentRoutes.js
+    │   │   │   ├── paymentDataRoutes.js
+    │   │   │   ├── ordersDataRoutes.js
+    │   │   │   ├── sellerRoutes.js
+    │   │   │   ├── refundRoutes.js
+    │   │   │   ├── returnPolicyRoutes.js
+    │   │   │   └── exchangeRoutes.js
+    │   │   └── validators/
+    │   │       ├── productValidator.js
+    │   │       ├── orderValidator.js
+    │   │       ├── customerValidator.js
+    │   │       ├── commissionValidator.js
+    │   │       ├── cartValidator.js
+    │   │       ├── paymentValidator.js
+    │   │       ├── paymentDataValidator.js
+    │   │       ├── ordersDataValidator.js
+    │   │       ├── sellerValidator.js
+    │   │       ├── refundValidator.js
+    │   │       ├── returnPolicyValidator.js
+    │   │       └── exchangeValidator.js
+    │   ├── customer/               # 3 controllers, 3 routes, 2 validators
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   ├── customerAuthController.js
+    │   │   │   ├── customerController.js
+    │   │   │   └── returnController.js
+    │   │   ├── routes/
+    │   │   │   ├── customerAuthRoutes.js
+    │   │   │   ├── customerRoutes.js
+    │   │   │   └── returnRoutes.js
+    │   │   └── validators/
+    │   │       ├── customerAuthValidator.js
+    │   │       └── customerValidator.js
+    │   ├── fieldSalesOfficer/      # 2 controllers, 5 routes
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   ├── fsoController.js
+    │   │   │   └── visitController.js
+    │   │   └── routes/
+    │   │       ├── fsoOrderRoutes.js
+    │   │       ├── fsoCustomerRoutes.js
+    │   │       ├── fsoCommissionRoutes.js
+    │   │       ├── fsoProductRoutes.js
+    │   │       └── fsoVisitRoutes.js
+    │   ├── superAdmin/             # 1 controller, 1 route, 1 validator
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   └── adminController.js
+    │   │   ├── routes/
+    │   │   │   └── adminRoutes.js
+    │   │   └── validators/
+    │   │       └── adminValidator.js
+    │   ├── gamification/           # Badge, achievement, leaderboard, missions
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   └── gamificationController.js
+    │   │   └── routes/
+    │   │       └── gamificationRoutes.js
+    │   ├── reports/                # Sales reports & analytics
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   └── reportController.js
+    │   │   └── routes/
+    │   │       └── reportRoutes.js
+    │   ├── wallet/                 # Wallet, transactions, withdrawals
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   └── walletController.js
+    │   │   └── routes/
+    │   │       └── walletRoutes.js
+    │   ├── campaign/               # Marketing campaigns
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   └── campaignController.js
+    │   │   └── routes/
+    │   │       └── campaignRoutes.js
+    │   ├── compliance/             # Compliance & audit
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   └── complianceController.js
+    │   │   └── routes/
+    │   │       └── complianceRoutes.js
+    │   ├── referral/               # Referral system
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   └── referralController.js
+    │   │   └── routes/
+    │   │       └── referralRoutes.js
+    │   ├── cms/                    # Content management
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   └── cmsController.js
+    │   │   └── routes/
+    │   │       └── cmsRoutes.js
+    │   ├── lead/                   # Lead management
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   └── leadController.js
+    │   │   └── routes/
+    │   │       └── leadRoutes.js
+    │   ├── support/                # Support tickets
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   └── supportController.js
+    │   │   └── routes/
+    │   │       └── supportRoutes.js
+    │   ├── organization/           # Org structure (business units, offices, branches, territories)
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   └── organizationController.js
+    │   │   └── routes/
+    │   │       └── organizationRoutes.js
+    │   ├── incentive/              # Incentive rules & payouts
+    │   │   ├── index.js
+    │   │   ├── controllers/
+    │   │   │   └── incentiveController.js
+    │   │   └── routes/
+    │   │       └── incentiveRoutes.js
+    │   └── workflow/               # Automation workflows
+    │       ├── index.js
+    │       ├── controllers/
+    │       │   └── workflowController.js
+    │       └── routes/
+    │           └── workflowRoutes.js
     ├── sockets/
-    │   └── chatSocket.js       # WebSocket handlers (join, message, typing, read receipts, online users)
+    │   └── chatSocket.js           # WebSocket handlers (join, message, typing, read receipts, online users)
+    ├── validations/
+    │   ├── userSchemas.js          # Zod schemas for user data
+    │   └── customerSchemas.js      # Zod schemas for customer data
     └── utils/
-        ├── asyncHandler.js     # Async error wrapper
-        ├── emailService.js     # Nodemailer transport + email templates
-        ├── errorResponse.js    # Custom Error class with statusCode
-        ├── paymentService.js   # Razorpay + Stripe SDK wrappers
-        └── uploadService.js    # Cloudinary upload/delete with local fallback
+        ├── asyncHandler.js         # Async error wrapper
+        ├── emailService.js         # Nodemailer transport + email templates
+        ├── emailDomains.js         # Email domain validation
+        ├── errorResponse.js        # Custom Error class with statusCode
+        ├── paymentService.js       # Razorpay + Stripe SDK wrappers
+        └── uploadService.js        # Cloudinary upload/delete with local fallback
 ```
 
 ---
 
 ## Environment Config
 
+### Backend `.env`
+
 | Variable | Purpose | Default |
 |----------|---------|---------|
 | `PORT` | Server port | 5000 |
 | `NODE_ENV` | Environment | development |
-| `MONGODB_URI` | MongoDB connection | mongodb://localhost:27017/sales-management |
+| `DB_HOST` | MySQL host | localhost |
+| `DB_PORT` | MySQL port | 3306 |
+| `DB_USER` | MySQL user | root |
+| `DB_PASSWORD` | MySQL password | (must set) |
+| `DB_NAME` | MySQL database | sales_management |
 | `JWT_SECRET` | Token signing key | (must set) |
 | `JWT_EXPIRE` | Token expiry | 30d |
+| `JWT_COOKIE_EXPIRE` | Cookie expiry (days) | 30 |
 | `CLIENT_URL` | Frontend URL (CORS) | http://localhost:5173 |
-| `CLOUDINARY_*` | File storage | (optional, falls back to local) |
-| `TWILIO_*` | SMS (OTP) | (optional) |
-| `EMAIL_*` | SMTP email | (optional, logs to console in dev) |
-| `RAZORPAY_*` | Razorpay payments | (optional) |
-| `STRIPE_*` | Stripe payments | (optional) |
-| `SUPER_ADMIN_EMAIL/PASSWORD` | Auto-seeded admin | (optional) |
+| `FRONTEND_URL` | Frontend URL (alt) | http://localhost:5173 |
+| `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud | (optional, falls back to local) |
+| `CLOUDINARY_API_KEY` | Cloudinary key | (optional) |
+| `CLOUDINARY_API_SECRET` | Cloudinary secret | (optional) |
+| `TWILIO_ACCOUNT_SID` | Twilio account | (optional) |
+| `TWILIO_AUTH_TOKEN` | Twilio auth | (optional) |
+| `TWILIO_PHONE_NUMBER` | Twilio phone | (optional) |
+| `EMAIL_HOST` | SMTP host | (optional) |
+| `EMAIL_PORT` | SMTP port | (optional) |
+| `EMAIL_SECURE` | SMTP secure | (optional) |
+| `EMAIL_USER` | SMTP user | (optional) |
+| `EMAIL_PASS` | SMTP pass | (optional) |
+| `EMAIL_FROM` | Sender email | (optional) |
+| `RAZORPAY_KEY_ID` | Razorpay key | (optional) |
+| `RAZORPAY_KEY_SECRET` | Razorpay secret | (optional) |
+| `STRIPE_SECRET_KEY` | Stripe secret | (optional) |
+| `STRIPE_PUBLISHABLE_KEY` | Stripe publishable | (optional) |
+| `STRIPE_WEBHOOK_SECRET` | Stripe webhook | (optional) |
+| `SUPER_ADMIN_EMAIL` | Auto-seeded admin | (optional) |
+| `SUPER_ADMIN_PASSWORD` | Auto-seeded admin | (optional) |
 
 ---
 
-## Database Models
+## Database Tables
 
-### 1. User (Auth & Profile)
-```
-Fields: name, email, password (hashed), phone, avatar, role, isActive, lastLogin
-Roles: customer | client | field_sales_officer | admin | super_admin
-Client fields: company{name,addr,gst,logo}, gstNumber, panNumber, bankDetails, upiId, profileStatus
-FSO fields: dateOfBirth, gender, aadhaarNumber, skills, experience, emergencyContact, rating
-Customer fields: savedPaymentMethods[], defaultShippingAddress
-Location: GeoJSON Point with 2dsphere index
-Preferences: notificationPreferences, privacySettings
-Methods: matchPassword()
-```
+> 46 MySQL tables auto-created on startup via `db.js`. Tables use InnoDB with proper foreign keys, indexes, and fulltext search.
 
-### 2. Customer (B2B/CRM)
-```
-Fields: name, email, phone, companyName, gstNumber, panNumber
-Classification: type(retail|wholesale|distributor|institutional), tier(bronze|silver|gold|platinum)
-Credit: creditLimit, creditUsed, paymentTerms
-Status: active|inactive|blocked|lead
-Source: walk_in|referral|online|cold_call|exhibition
-Addresses: embedded addressSchema[]
-Notes: content, isInternal, createdBy
-Stats: totalOrders, totalSpent, lastOrderDate
-Virtuals: availableCredit, displayName
-```
+### Core Tables (15)
 
-### 3. Product
-```
-Fields: name, description, sku (unique), category, subCategory, brand
-Pricing: price, compareAtPrice, costPrice
-Inventory: stock, lowStockThreshold, trackInventory
-Variants: colorVariants[{name, hexCode, images[], sizes[{name,sku,price,stock}]}]
-         availableSizes[], availableColors[], variants[] (legacy)
-Images: images[{url, alt, isPrimary}]
-SEO: seoTitle, seoDescription, seoKeywords[]
-Status: draft|active|inactive|archived, isFeatured
-Tax: taxRate, taxInclusive
-Shipping: weight, dimensions{l,w,h}
-Owner: User (client)
-Virtuals: discountPercentage, isLowStock, inStock
-```
+| # | Table | Purpose |
+|---|-------|---------|
+| 1 | `users` | Auth & profile (5 roles: customer/client/field_sales_officer/admin/super_admin) |
+| 2 | `customers` | B2B/CRM customers (type, tier, credit, status, source) |
+| 3 | `customer_addresses` | Customer address book |
+| 4 | `customer_notes` | Internal customer notes |
+| 5 | `categories` | Hierarchical product categories (self-referencing parent) |
+| 6 | `products` | Product catalog (variants, images, SEO, tax, approval) |
+| 7 | `product_color_variants` | Color variant definitions |
+| 8 | `product_variant_images` | Color variant images |
+| 9 | `product_variant_sizes` | Size variants per color |
+| 10 | `orders` | Orders with status flow + pricing breakdown |
+| 11 | `order_items` | Line items per order |
+| 12 | `payments` | Payment records (Razorpay/Stripe/manual) |
+| 13 | `commissions` | FSO commission tracking |
+| 14 | `reviews` | Product reviews with ratings |
+| 15 | `carts` + `cart_items` + `wishlist_items` | Shopping cart + wishlist |
 
-### 4. Category
-```
-Fields: name, slug (auto-generated, unique), description, image, icon
-Hierarchy: parent (self-ref), ancestors[]
-Ordering: sortOrder, isActive
-Virtual: children (sub-categories)
-```
+### Chat & Notifications (4)
 
-### 5. Cart
-```
-User: one cart per user (unique)
-Items: [{product, quantity, variant, price, addedAt}]
-Wishlist: [{product, addedAt}]
-Virtuals: totalItems, totalPrice, wishlistCount
-```
+| # | Table | Purpose |
+|---|-------|---------|
+| 16 | `chats` | Chat rooms (direct/group/support/order/customer) |
+| 17 | `chat_participants` | Chat membership + unread counts |
+| 18 | `chat_messages` | Message content + attachments |
+| 19 | `chat_message_readBy` | Read receipts |
 
-### 6. Order
-```
-Order number: auto-generated (ORDyymmdd0001)
-Refs: client, customer, fieldSalesOfficer
-Items: [{product, variant, name, sku, price, quantity, discount, taxRate, taxAmount, total}]
-Pricing: subtotal, discount, discountType(%|fixed), taxAmount, shippingCost, total
-Commission: {rate, amount}
-Status flow: draft → pending → confirmed → processing → packed → shipped → out_for_delivery → delivered → completed
-             ↳ cancelled, returned, refunded
-Payment: paymentStatus(pending|partial|paid|refunded|failed), paymentMethod
-Addresses: shippingAddress, billingAddress (with GST for B2B)
-Methods: calculateTotals(), updateStatus() with valid transitions
-```
+### Orders & Returns (4)
 
-### 7. Payment
-```
-Refs: order, user, client
-Amount: amount, currency (INR)
-Method: razorpay|stripe|cash|bank_transfer|upi|cheque|other
-Status: pending|processing|completed|failed|refunded|partially_refunded
-Gateway: razorpay|stripe|manual + gatewayOrderId/PaymentId/Signature
-Refund: refundAmount, refundReason, refundedAt
-```
+| # | Table | Purpose |
+|---|-------|---------|
+| 20 | `notifications` | 23 notification types |
+| 21 | `return_requests` | Return/refund/exchange requests |
+| 22 | `return_items` | Items in return request |
+| 23 | `product_tracking` | Audit log (27 event types) |
 
-### 8. Review
-```
-Refs: product, user, order
-Rating: 1-5
-Content: title, comment, images[]
-Flags: isVerifiedPurchase, isApproved
-Engagement: helpfulCount, helpfulBy[]
-Seller reply: comment, repliedBy, repliedAt
-Unique constraint: one review per user per product
-Static: getAverageRating()
-```
+### Commerce & Finance (5)
 
-### 9. Notification
-```
-Refs: recipient, sender
-Type: 23 types (order_placed, payment_received, commission_approved, new_message, etc.)
-Content: title, message, data(Mixed), link
-Status: isRead, readAt
-```
+| # | Table | Purpose |
+|---|-------|---------|
+| 24 | `wallets` | User wallets (commission/bonus/cashback/referral) |
+| 25 | `wallet_transactions` | Wallet transaction history |
+| 26 | `withdrawal_requests` | Payout withdrawal requests |
+| 27 | `campaigns` | Marketing campaigns |
+| 28 | `referrals` | Referral tracking |
 
-### 10. Chat
-```
-Participants: [{user, role(client|fso|admin|support), isActive, unreadCount, lastReadAt}]
-Messages: [{sender, content, type(text|image|file|system|order|product), attachments[], readBy[]}]
-Types: direct|group|support|order|customer
-Refs: client, fieldSalesOfficer, customer, order
-Status: active|closed|archived|pending
-Priority: low|medium|high|urgent
-Methods: addMessage(), markAsRead()
-Static: getOrCreateDirectChat()
-```
+### Gamification (5)
 
-### 11. Commission
-```
-Refs: fieldSalesOfficer, client, order, customer
-Amounts: orderAmount, commissionRate, commissionAmount
-Status: pending|approved|rejected|paid|cancelled
-Period: year, month, week (auto-set on save)
-Payment: paidBy, paidAt, paymentReference, paymentMethod
-Static: calculateForOrder(), getSummaryForFSO(), getMonthlyReport()
-```
+| # | Table | Purpose |
+|---|-------|---------|
+| 29 | `incentive_rules` | Incentive rule definitions |
+| 30 | `incentive_payouts` | Incentive payout records |
+| 31 | `badges` | Achievement badge definitions |
+| 32 | `achievements` | User earned badges |
+| 33 | `leaderboards` | Period-based rankings |
 
-### 12. Visit (FSO Field Visits)
-```
-Refs: fieldSalesOfficer
-Info: customerName, customerPhone, location
-Type: sales|follow_up|delivery|support|new_prospect
-Outcome: successful|partial|no_response|rescheduled|cancelled
-Data: orderAmount, visitDate, visitTime, notes
-```
+### Gamification Extended (3)
 
-### 13. ProductTracking (Audit Log)
-```
-Entity: entityType(product|order), entityId
-Refs: order, product, client, fieldSalesOfficer, customer
-Event: 27 event types (created, updated, order_shipped, payment_received, etc.)
-Status: info|success|warning|error
-Location: city, state, country
-Performer: performedBy, performedByRole
-Flags: isPublic, trackingNumber
-```
+| # | Table | Purpose |
+|---|-------|---------|
+| 34 | `missions` | Gamification missions |
+| 35 | `user_missions` | User mission progress |
+| 36 | `streaks` | Daily activity streaks |
 
-### 14. ReturnRequest
-```
-Return number: auto-generated (RETyymmdd0001)
-Refs: order, customer, client, requestedBy
-Items: [{product, name, sku, quantity, price, reason(defective|damaged|wrong_item|...), condition}]
-Type: return|refund|exchange
-Status: pending|approved|rejected|return_shipped|return_received|refund_processed|completed|cancelled
-Refund: totalRefundAmount, refundMethod(original|store_credit|bank_transfer)
-```
+### Organization & Territory (4)
 
-### 15. PlatformSettings (Singleton)
-```
-Site: siteName, siteDescription, logo, favicon, contactEmail, contactPhone, address
-Commerce: currency(INR), taxRate, shippingCost, freeShippingThreshold, minOrderAmount, maxOrderAmount
-Commission: defaultCommissionRate, minPayoutAmount, payoutSchedule
-Notifications: emailNotifications, smsNotifications
-Maintenance: maintenanceMode, maintenanceMessage
-Social: facebook, twitter, instagram, linkedin
-Payment gateways: razorpay{enabled,keyId}, stripe{enabled,publishableKey}
-```
+| # | Table | Purpose |
+|---|-------|---------|
+| 37 | `business_units` | Organization business units |
+| 38 | `regional_offices` | Regional office locations |
+| 39 | `branches` | Branch offices |
+| 40 | `territories` | Sales territories |
+
+### Operations & Compliance (5)
+
+| # | Table | Purpose |
+|---|-------|---------|
+| 41 | `workflows` | Automation workflow definitions |
+| 42 | `approval_requests` | Workflow approval tracking |
+| 43 | `support_tickets` | Support ticket system |
+| 44 | `support_ticket_messages` | Ticket conversation threads |
+| 45 | `audit_logs` | System audit trail |
+
+### Platform (2)
+
+| # | Table | Purpose |
+|---|-------|---------|
+| 46 | `platform_settings` | Singleton platform configuration |
+| - | `verifications` | KYC/OTP verification records |
+| - | `cms_pages` | CMS content pages |
 
 ---
 
@@ -284,10 +488,10 @@ super_admin > admin > client > field_sales_officer > customer
 ```
 
 ### Auth Flow
-1. Register → auto-hashed password (bcrypt, 10 rounds)
-2. Login → JWT token (30 days) set in cookie + response
-3. Protect middleware → verifies token, attaches `req.user`
-4. Role check → `authorize()` middleware
+1. Register -> auto-hashed password (bcryptjs, 10 rounds)
+2. Login -> JWT token (30 days) set in cookie + response
+3. Protect middleware -> verifies token, attaches `req.user`
+4. Role check -> `authorize()` middleware
 
 ---
 
@@ -300,7 +504,7 @@ super_admin > admin > client > field_sales_officer > customer
 ### Auth (Shared) - `/api/v1/auth`
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
-| POST | `/register` | Public | Register (client/FSO/customer) |
+| POST | `/register` | Public | Register (client/FSO) |
 | POST | `/login` | Public | Email + password login |
 | GET | `/me` | Protected | Get current user |
 | POST | `/logout` | Protected | Logout |
@@ -340,19 +544,19 @@ super_admin > admin > client > field_sales_officer > customer
 |--------|----------|------|-------------|
 | POST | `/` | Customer | Create return request |
 | GET | `/` | Customer | My returns |
-| GET | `/id` | Customer | Return detail |
-| PUT | `/id/cancel` | Customer | Cancel return |
+| GET | `/:id` | Customer | Return detail |
+| PUT | `/:id/cancel` | Customer | Cancel return |
 
 ### Admin Returns - `/api/v1/returns`
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | GET | `/` | Admin/Client | List all returns |
-| GET | `/id` | Admin/Client | Return detail |
-| PUT | `/id/approve` | Admin/Client | Approve return |
-| PUT | `/id/reject` | Admin/Client | Reject return |
-| PUT | `/id/receive` | Admin/Client | Mark received |
-| PUT | `/id/process-refund` | Admin | Process refund |
-| PUT | `/id/complete` | Admin/Client | Complete return |
+| GET | `/:id` | Admin/Client | Return detail |
+| PUT | `/:id/approve` | Admin/Client | Approve return |
+| PUT | `/:id/reject` | Admin/Client | Reject return |
+| PUT | `/:id/receive` | Admin/Client | Mark received |
+| PUT | `/:id/process-refund` | Admin | Process refund |
+| PUT | `/:id/complete` | Admin/Client | Complete return |
 
 ---
 
@@ -528,6 +732,9 @@ super_admin > admin > client > field_sales_officer > customer
 | POST | `/notifications` | Admin | Send notification |
 | GET | `/settings` | Admin | Platform settings |
 | PUT | `/settings` | Admin | Update settings |
+| GET | `/sellers` | Admin | All sellers |
+| PUT | `/sellers/:id/approve-profile` | Admin | Approve seller |
+| PUT | `/sellers/:id/reject-profile` | Admin | Reject seller |
 
 ---
 
@@ -626,45 +833,34 @@ super_admin > admin > client > field_sales_officer > customer
 
 ---
 
-## Modules Breakdown
+## Backend Modules Breakdown
 
-### Module: Shared
-```
-Controllers: authController, chatController, notificationController, categoryController,
-             reviewController, uploadController, stripeController, addressController,
-             publicController, productTrackingController
-Routes: 10 route files
-Validators: authValidator, chatValidator, reviewValidator
-```
+### Core Modules (5)
 
-### Module: Client
-```
-Controllers: productController, orderController, customerController, commissionController,
-             cartController, paymentController
-Routes: 6 route files
-Validators: productValidator, orderValidator, customerValidator, commissionValidator,
-            cartValidator, paymentValidator
-```
+| Module | Controllers | Routes | Validators |
+|--------|------------|--------|------------|
+| **Shared** | authController, chatController, notificationController, categoryController, reviewController, uploadController, stripeController, addressController, publicController, productTrackingController | 10 files | 3 files |
+| **Client** | productController, orderController, customerController, commissionController, cartController, paymentController, paymentDataController, ordersDataController, sellerController, refundController, returnPolicyController, exchangeController | 11 files | 12 files |
+| **Customer** | customerAuthController, customerController, returnController | 3 files | 2 files |
+| **Field Sales Officer** | fsoController, visitController | 2 controllers + 5 routes | - |
+| **Super Admin** | adminController | 1 file | 1 file |
 
-### Module: Customer
-```
-Controllers: customerAuthController, customerController, returnController
-Routes: customerAuthRoutes, customerRoutes, returnRoutes (2 routers)
-Validators: customerAuthValidator, customerValidator
-```
+### Extended Modules (11)
 
-### Module: Field Sales Officer
-```
-Controllers: fsoController, visitController (reuses client controllers for orders/customers/commissions/products)
-Routes: fsoOrderRoutes, fsoCustomerRoutes, fsoCommissionRoutes, fsoProductRoutes, fsoVisitRoutes
-```
-
-### Module: Super Admin
-```
-Controllers: adminController
-Routes: adminRoutes (single file, all admin endpoints)
-Validators: adminValidator
-```
+| Module | Purpose |
+|--------|---------|
+| **gamification** | Badges, achievements, leaderboards, missions, streaks |
+| **reports** | Sales analytics, revenue reports, profit analysis |
+| **wallet** | User wallets, transactions, withdrawals |
+| **campaign** | Marketing campaigns (email/SMS/WhatsApp/push) |
+| **compliance** | Compliance tracking, audit logs |
+| **referral** | Referral tracking, bonus payouts |
+| **cms** | Content management (pages, blog, FAQ, help) |
+| **lead** | Lead management, scoring, conversion |
+| **support** | Support ticket system |
+| **organization** | Business units, regional offices, branches, territories |
+| **incentive** | Incentive rules, payout management |
+| **workflow** | Automation workflows, approval chains |
 
 ---
 
@@ -673,23 +869,23 @@ Validators: adminValidator
 ### Socket.io Events
 | Event | Direction | Description |
 |-------|-----------|-------------|
-| `connection` | Client→Server | Authenticated via JWT |
-| `join_chat` | Client→Server | Join chat room |
-| `leave_chat` | Client→Server | Leave chat room |
-| `send_message` | Client→Server | Send message (text/image/file/order/product) |
-| `typing` | Client→Server | Typing indicator |
-| `stop_typing` | Client→Server | Stop typing |
-| `mark_read` | Client→Server | Mark messages as read |
-| `online_users` | Server→Client | Broadcast online user list |
-| `new_message` | Server→Client | New message in chat |
-| `message_notification` | Server→Client | Notification to offline participants |
-| `user_typing` | Server→Client | Someone is typing |
-| `user_stop_typing` | Server→Client | Someone stopped typing |
-| `messages_read` | Server→Client | Messages marked as read |
-| `joined_chat` / `left_chat` | Server→Client | Room join/leave confirmation |
+| `connection` | Client->Server | Authenticated via JWT |
+| `join_chat` | Client->Server | Join chat room |
+| `leave_chat` | Client->Server | Leave chat room |
+| `send_message` | Client->Server | Send message (text/image/file/order/product) |
+| `typing` | Client->Server | Typing indicator |
+| `stop_typing` | Client->Server | Stop typing |
+| `mark_read` | Client->Server | Mark messages as read |
+| `online_users` | Server->Client | Broadcast online user list |
+| `new_message` | Server->Client | New message in chat |
+| `message_notification` | Server->Client | Notification to offline participants |
+| `user_typing` | Server->Client | Someone is typing |
+| `user_stop_typing` | Server->Client | Someone stopped typing |
+| `messages_read` | Server->Client | Messages marked as read |
+| `joined_chat` / `left_chat` | Server->Client | Room join/leave confirmation |
 
 ### Online Users
-- In-memory Map: `userId → {userId, socketId, user}`
+- In-memory Map: `userId -> {userId, socketId, user}`
 - Broadcast on connect/disconnect
 
 ---
@@ -697,16 +893,16 @@ Validators: adminValidator
 ## Payment Integration
 
 ### Razorpay
-1. `POST /payments/razorpay/create-order` → Creates order via Razorpay API
-2. `POST /payments/razorpay/verify` → Verifies signature (HMAC-SHA256)
+1. `POST /payments/razorpay/create-order` -> Creates order via Razorpay API
+2. `POST /payments/razorpay/verify` -> Verifies signature (HMAC-SHA256)
 
 ### Stripe
-1. `POST /payments/stripe/create-intent` → Creates PaymentIntent
-2. `POST /webhooks/stripe/webhook` → Handles webhook events (raw body)
-3. `POST /webhooks/stripe/confirm` → Confirms payment
+1. `POST /payments/stripe/create-intent` -> Creates PaymentIntent
+2. `POST /webhooks/stripe/webhook` -> Handles webhook events (raw body)
+3. `POST /webhooks/stripe/confirm` -> Confirms payment
 
 ### Manual Payments
-- `POST /payments/manual` → Records cash/bank/UPI/cheque payments
+- `POST /payments/manual` -> Records cash/bank/UPI/cheque payments
 - Refunds: `PUT /payments/:id/refund` (admin only)
 
 ---
@@ -746,14 +942,13 @@ Validators: adminValidator
 |-------|---------------|
 | HTTPS | Helmet headers |
 | XSS | xss-clean middleware |
-| NoSQL Injection | express-mongo-sanitize |
 | HTTP Params Pollution | hpp |
 | Rate Limiting | 1000 req/15min (general), 100 req/15min (auth) |
 | CORS | Configurable origin, credentials |
 | JWT | 30-day expiry, cookie + header |
-| Password | bcrypt (10 salt rounds) |
+| Password | bcryptjs (10 salt rounds) |
 | File Upload | Type + size validation |
-| Input Validation | express-validator on all mutating routes |
+| Input Validation | express-validator + Zod on mutating routes |
 
 ---
 
@@ -764,18 +959,330 @@ Validators: adminValidator
 3. URL-encoded parser
 4. Cookie parser
 5. Helmet
-6. Mongo-Sanitize
-7. XSS-Clean
-8. HPP
-9. CORS
-10. Compression
-11. Rate Limiter (general)
-12. Auth Rate Limiter
+6. XSS-Clean
+7. HPP
+8. CORS
+9. Compression
+10. Rate Limiter (general)
+11. Auth Rate Limiter
+12. Morgan (logging)
 13. Static files (/uploads)
 14. Health check (/health)
-15. Route mounting (all modules)
+15. Route mounting (43 mounts across all modules)
 16. 404 handler
 17. Error handler
+
+---
+
+## Frontend Tech Stack
+
+| Layer | Technology |
+|-------|-----------|
+| Framework | React 19.2 + TypeScript 6 |
+| Build Tool | Vite 8.1 |
+| Styling | Tailwind CSS 4.3 + tw-animate-css |
+| UI Library | shadcn/ui (base-nova style, lucide icons) |
+| Routing | React Router DOM 7.18 |
+| Validation | Zod 4.4 |
+| Real-time | Socket.io-client 4.8 |
+| Icons | Lucide React + React Icons (Fi) |
+| Font | Geist Variable (Cyrillic, Latin, Vietnamese) |
+| Utilities | class-variance-authority, clsx, tailwind-merge |
+| State | React Context (AuthContext) |
+
+---
+
+## Frontend Project Structure
+
+```
+frontend/
+├── index.html                      # Entry HTML
+├── package.json                    # Dependencies & scripts
+├── tsconfig.json                   # TypeScript config (strict, ES2023)
+├── vite.config.ts                  # Vite + React + Tailwind + @ alias
+├── components.json                 # shadcn/ui config (base-nova)
+├── public/
+│   ├── favicon.svg
+│   └── icons.svg
+└── src/
+    ├── main.tsx                    # React root mount
+    ├── App.tsx                     # Router + all route definitions
+    ├── index.css                   # Tailwind CSS imports + global styles
+    │
+    ├── assets/
+    │   └── hero.png                # Hero banner image
+    │
+    ├── components/
+    │   ├── Footer.tsx              # Public site footer
+    │   ├── ProtectedRoute.tsx      # Auth guard + role check
+    │   ├── Toaster.tsx             # Toast notification wrapper
+    │   ├── dashboard/
+    │   │   ├── DashboardLayout.tsx # Sidebar + header + outlet (all 5 roles)
+    │   │   ├── DataTable.tsx       # Reusable data table component
+    │   │   ├── Modal.tsx           # Reusable modal dialog
+    │   │   ├── StatCard.tsx        # Statistics card component
+    │   │   └── StatusBadge.tsx     # Status badge + formatters (date, currency)
+    │   └── ui/                     # shadcn/ui components
+    │       ├── avatar.tsx
+    │       ├── badge.tsx
+    │       ├── button.tsx
+    │       ├── card.tsx
+    │       ├── dropdown-menu.tsx
+    │       ├── input.tsx
+    │       ├── separator.tsx
+    │       ├── sheet.tsx
+    │       ├── skeleton.tsx
+    │       ├── tabs.tsx
+    │       ├── toast.tsx
+    │       └── pages/
+    │           └── navbar.tsx      # Public site navigation bar
+    │
+    ├── contexts/
+    │   └── AuthContext.tsx          # Auth state: user, login, register, logout
+    │
+    ├── data/
+    │   └── products.ts             # Product types + API mapper + placeholder images
+    │
+    ├── hooks/
+    │   ├── use-cart.ts             # Cart state management hook
+    │   ├── use-toast.ts            # Toast notification hook
+    │   └── use-wishlist.ts         # Wishlist state management hook
+    │
+    ├── lib/
+    │   ├── api.ts                  # ApiClient class (all API endpoints)
+    │   ├── socket.ts               # Socket.io client (connect, disconnect, token)
+    │   ├── utils.ts                # cn() utility (clsx + tailwind-merge)
+    │   └── validations.ts          # Zod schemas (login, register)
+    │
+    └── pages/
+        ├── Home.tsx                # Landing page (hero, featured, categories)
+        ├── Shop.tsx                # Product browsing + search + filters
+        ├── ProductDetail.tsx       # Product detail page
+        ├── Categories.tsx          # Category browsing
+        ├── Checkout.tsx            # Checkout flow
+        ├── PaymentPage.tsx         # Payment processing
+        ├── OrderConfirmPage.tsx    # Order confirmation
+        ├── OrderConfirmation.tsx   # Order success page
+        ├── Login.tsx               # Multi-role login (Customer/Client/FSO/Admin)
+        ├── Register.tsx            # Multi-role registration (Customer/Client/FSO)
+        ├── ForgotPassword.tsx      # Password reset request
+        ├── ResetPassword.tsx       # Password reset form
+        ├── NotFound.tsx            # 404 page
+        ├── PrivacyPolicy.tsx       # Privacy policy page
+        │
+        ├── admin/                  # Super Admin + Admin dashboard pages
+        │   ├── OverviewPage.tsx        # Dashboard overview with stats
+        │   ├── UsersPage.tsx           # User management
+        │   ├── ClientsPage.tsx         # Client management (super_admin)
+        │   ├── FSOsPage.tsx            # FSO management (super_admin)
+        │   ├── CustomersPage.tsx       # Customer management
+        │   ├── OrdersPage.tsx          # Order management
+        │   ├── ProductsPage.tsx        # Product management
+        │   ├── CategoriesPage.tsx      # Category management (admin)
+        │   ├── CommissionsPage.tsx     # Commission management
+        │   ├── PaymentsPage.tsx        # Payment records
+        │   ├── AdminReturnsExchangesRefundsPage.tsx  # Returns management
+        │   ├── AdminSellersPage.tsx    # Seller management (super_admin)
+        │   ├── TrackingPage.tsx        # Tracking events
+        │   ├── CampaignsPage.tsx       # Marketing campaigns
+        │   ├── WorkflowsPage.tsx       # Automation workflows
+        │   ├── ReportsPage.tsx         # Analytics reports
+        │   ├── NotificationsPage.tsx   # Notification management
+        │   └── SettingsPage.tsx        # Platform settings
+        │
+        ├── client/                 # Client (seller) dashboard pages
+        │   ├── ClientOverviewPage.tsx      # Dashboard overview
+        │   ├── ClientProductsPage.tsx      # Product management
+        │   ├── ClientOrdersPage.tsx        # Order management
+        │   ├── ClientCustomersPage.tsx     # CRM customer management
+        │   ├── ClientCommissionsPage.tsx   # Commission tracking
+        │   ├── ClientPaymentsPage.tsx      # Payment records
+        │   ├── ClientSellersPage.tsx       # Seller management
+        │   ├── ClientReturnsExchangesRefundsPage.tsx  # Returns
+        │   ├── ClientTrackingPage.tsx      # Tracking events
+        │   ├── ClientReportsPage.tsx       # Analytics reports
+        │   ├── ClientChatPage.tsx          # Chat with FSO/Admin
+        │   ├── ClientNotificationsPage.tsx # Notifications
+        │   └── ClientSettingsPage.tsx      # Account settings
+        │
+        ├── fso/                    # Field Sales Officer dashboard pages
+        │   ├── FSOOverviewPage.tsx         # Dashboard overview
+        │   ├── FSOOrdersPage.tsx           # Order management
+        │   ├── FSOCustomersPage.tsx        # Customer management
+        │   ├── FSOLeadsPage.tsx            # Lead management
+        │   ├── FSOVisitsPage.tsx           # Field visit tracking
+        │   ├── FSOProductsPage.tsx         # Product catalog browsing
+        │   ├── FSOCommissionsPage.tsx      # Commission tracking
+        │   ├── FSOTrackingPage.tsx         # Tracking events
+        │   ├── FSOReturnsExchangesRefundsPage.tsx  # Returns
+        │   ├── FSOMessagesPage.tsx         # Messages/notifications
+        │   ├── FSOChatPage.tsx             # Chat with Customer/Admin
+        │   ├── FSOHelpPage.tsx             # Help center
+        │   └── FSOSettingsPage.tsx         # Account settings
+        │
+        └── customer/               # Customer dashboard pages
+            ├── CustomerOverviewPage.tsx    # Dashboard overview
+            ├── CustomerOrdersPage.tsx      # Order history
+            ├── CustomerWishlistPage.tsx    # Wishlist
+            ├── CustomerCartPage.tsx        # Shopping cart
+            ├── CustomerAddressesPage.tsx   # Address management
+            ├── CustomerActivityPage.tsx    # Activity history
+            ├── CustomerMessagesPage.tsx    # Messages/notifications
+            ├── CustomerSettingsPage.tsx    # Account settings
+            ├── CustomerReturnPoliciesPage.tsx  # Return policies
+            ├── CustomerReviewsPage.tsx     # Product reviews
+            ├── CustomerTrackingPage.tsx    # Order tracking
+            ├── CustomerChatPage.tsx        # Chat with Seller/Support
+            └── CustomerHelpPage.tsx        # Help center
+```
+
+**File count:** 91 source files (103 after removing dead code in cleanup)
+
+---
+
+## Frontend Architecture
+
+### Role-Based Routing
+
+5 protected dashboards, each with role-gated access:
+
+| Route Prefix | Role | Dashboard |
+|-------------|------|-----------|
+| `/super_admin/dashboard/*` | `super_admin` | Full platform management |
+| `/admin/dashboard/*` | `admin` | Operational management |
+| `/client/dashboard/*` | `client` | Seller/merchant dashboard |
+| `/field_sales_officer/dashboard/*` | `field_sales_officer` | Field sales dashboard |
+| `/customer/dashboard/*` | `customer` | Customer self-service |
+
+### Home Redirect Logic
+
+| Role | Home Redirect |
+|------|--------------|
+| `customer` | `/` (public storefront) |
+| `super_admin` | `/super_admin/dashboard` |
+| `admin` | `/admin/dashboard` |
+| `client` | `/client/dashboard` |
+| `field_sales_officer` | `/field_sales_officer/dashboard` |
+
+### Login Flow
+
+4 login tabs on `/login`: Customer, Client, FSO, Super Admin
+
+- Customer uses `/auth/customer/login` endpoint
+- All others use `/auth/login` endpoint
+- On success, redirects to role-specific dashboard
+
+### Registration
+
+3 registration options on `/register`: Customer, Client, FSO
+
+- Customer uses `/auth/customer/register` endpoint
+- Client/FSO use `/auth/register` endpoint
+
+---
+
+## Frontend State Management
+
+### AuthContext (`contexts/AuthContext.tsx`)
+
+| State | Type | Description |
+|-------|------|-------------|
+| `user` | `User \| null` | Current authenticated user |
+| `loading` | `boolean` | Initial auth check in progress |
+
+| Method | Description |
+|--------|-------------|
+| `login(email, password, role, rememberMe?)` | Authenticate and set user |
+| `register(data)` | Register new user |
+| `logout()` | Clear auth state |
+
+### Socket Connection (`lib/socket.ts`)
+
+- Lazy initialization with JWT token from localStorage
+- Auto-connect on first `getSocket()` call
+- Token refresh via `updateSocketToken()`
+- Clean disconnect via `disconnectSocket()`
+
+### API Client (`lib/api.ts`)
+
+- Single `ApiClient` class with 100+ methods
+- Base URL from `VITE_API_URL` env var (default: `http://localhost:5000/api/v1`)
+- Automatic JWT token injection via `Authorization: Bearer` header
+- Credentials included for cookie-based auth
+- Structured error handling with `ApiError` type
+
+---
+
+## Frontend Pages & Components
+
+### Public Pages (with Navbar + Footer)
+| Page | Route | Purpose |
+|------|-------|---------|
+| Home | `/` | Landing page, featured products, categories |
+| Shop | `/shop` | Product browsing + search + filters |
+| Product Detail | `/product/:id` | Single product view |
+| Categories | `/categories` | Category browsing |
+| Checkout | `/checkout` | Order checkout flow |
+| Payment | `/checkout/payment` | Payment processing |
+| Order Confirm | `/checkout/payment/confirm` | Order confirmation |
+| Privacy Policy | `/privacy` | Legal page |
+
+### Auth Pages (no Navbar/Footer)
+| Page | Route | Purpose |
+|------|-------|---------|
+| Login | `/login` | Multi-role login (4 tabs) |
+| Register | `/register` | Multi-role registration (3 tabs) |
+| Forgot Password | `/forgot-password` | Password reset request |
+| Reset Password | `/reset-password/:token` | Password reset form |
+
+### Dashboard Pages (with Sidebar + Header)
+| Role | Pages | Sidebar Nav Items |
+|------|-------|-------------------|
+| Super Admin | 17 | Dashboard, Clients, FSOs, Customers, Orders, Products, Sellers, Returns, Commissions, Payments, Campaigns, Workflows, Reports, Notifications, Settings |
+| Admin | 13 | Overview, Users, Customers, Products, Orders, Categories, Returns, Commissions, Payments, Campaigns, Reports, Notifications, Settings |
+| Client | 13 | Dashboard, Products, Orders, Customers, Tracking, Commissions, Payments, Sellers, Returns, Reports, Chat, Notifications, Settings |
+| FSO | 13 | Dashboard, Orders, Customers, Leads, Visits, Products, Commissions, Tracking, Returns, Messages, Chat, Help, Settings |
+| Customer | 13 | Home, Dashboard, Orders, Tracking, Return Policies, Wishlist, Cart, Reviews, Addresses, Activity, Notifications, Settings, Chat, Help |
+
+---
+
+## Frontend API Layer
+
+### API Endpoint Groups (from `lib/api.ts`)
+
+| Group | Methods | Prefix |
+|-------|---------|--------|
+| Auth | register, login, logout, getMe, forgotPassword, resetPassword, updateProfile, updatePassword | `/auth/*` |
+| Admin | dashboard, users, products, orders, payments, commissions, customers, notifications, settings | `/admin/*` |
+| Products | CRUD, stats, categories, low-stock, search, stock update, bulk update | `/products/*` |
+| Orders | CRUD, stats, status update, cancel | `/orders/*` |
+| Customers (CRM) | CRUD, stats, assign-fso, addresses, notes, orders | `/customers/*` |
+| Commissions | list, stats, approve, reject, pay, bulk operations | `/commissions/*` |
+| Cart & Wishlist | CRUD operations | `/cart/*` |
+| Payments | my payments, order payments, Razorpay, Stripe, manual | `/payments/*` |
+| FSO | profile, orders, customers, products, cart, visits, commissions | `/fso/*` |
+| Customer | profile, orders, wishlist, addresses, notifications, returns | `/customer/*` |
+| Chats | list, direct, support, messages, read, close, search | `/chats/*` |
+| Notifications | list, unread count, mark read, delete | `/notifications/*` |
+| Reviews | product reviews, my reviews, create | `/reviews/*` |
+| Reports | sales, revenue, profit, dashboard, AI, export | `/reports/*` |
+| Wallet | balance, transactions, summary, withdrawals | `/wallet/*` |
+| Leads | stats, funnel, CRUD, convert, distribute | `/leads/*` |
+| Campaigns | CRUD, stats, overview | `/campaigns/*` |
+| Gamification | leaderboard, achievements, streak, level, badges, missions | `/gamification/*` |
+| Incentives | eligibility, claim, my incentives | `/incentives/*` |
+| Tracking | track, stats, entity, customer, FSO, events | `/tracking/*` |
+| Returns | customer returns, admin returns, approve/reject/refund | `/returns/*`, `/customer/returns` |
+| Refunds | CRUD, process, cancel, stats | `/refunds/*` |
+| Return Policies | CRUD, by product | `/return-policies/*` |
+| Exchanges | CRUD, approve, ship, deliver, cancel, stats | `/exchanges/*` |
+| Sellers | CRUD, verify, approve/reject profile, stats | `/sellers/*` |
+| Support | tickets CRUD, messages, close | `/support/*` |
+| Categories | tree, list, detail | `/categories/*` |
+| Public | products, categories, search, delivery check | `/public/*` |
+| Upload | avatar, product images, color variant images | `/upload/*` |
+| CMS | pages list | `/cms/*` |
+| Referrals | (via incentive routes) | - |
 
 ---
 
@@ -785,9 +1292,9 @@ Validators: adminValidator
 ```
 Authorization: Bearer <token>
 ```
-Or use httpOnly cookie (auto-sent).
+Or use httpOnly cookie (auto-sent with `credentials: "include"`).
 
-### Key Frontend Pages → Backend APIs
+### Key Frontend Pages -> Backend APIs
 | Frontend Page | Primary APIs |
 |--------------|-------------|
 | Home | `/public/products`, `/public/categories` |
@@ -797,7 +1304,7 @@ Or use httpOnly cookie (auto-sent).
 | Wishlist | `/cart/wishlist` |
 | Login/Register | `/auth/login`, `/auth/customer/login`, `/auth/register` |
 | Customer Dashboard | `/customer/profile`, `/customer/orders` |
-| Client Dashboard | `/admin/dashboard`, `/products/stats`, `/orders/stats` |
+| Client Dashboard | `/products/stats`, `/orders/stats`, `/customers/stats` |
 | FSO Dashboard | `/fso/commissions/dashboard`, `/fso/visits/stats` |
 | Admin Panel | `/admin/*` |
 | Chat | `/chats/*` + Socket.io |
@@ -823,4 +1330,33 @@ Or use httpOnly cookie (auto-sent).
   "data": { ... },
   "pagination": { "page": 1, "limit": 10, "total": 100, "pages": 10 }
 }
+```
+
+### Role Connection Map
+
+```
+┌─────────────┐     Chat + Orders + Commissions      ┌──────────────┐
+│   Admin     │◄─────────────────────────────────────►│  Super Admin │
+│   (admin)   │     Shared management endpoints        │ (super_admin)│
+└──────┬──────┘                                       └──────────────┘
+       │
+       │ Manage Users, Products, Orders, Commissions
+       │ Chat (support)
+       ▼
+┌──────────────┐    Orders + Commissions + Chat     ┌──────────────────┐
+│    Client    │◄──────────────────────────────────►│  Field Sales     │
+│   (seller)   │    FSO creates orders for client's │   Officer (FSO)  │
+└──────┬───────┘    customers                        └────────┬─────────┘
+       │                                                      │
+       │ Sell products                                        │ Manage customers
+       │ Process orders                                       │ Log visits
+       │                                                      │ Earn commissions
+       ▼                                                      ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│                         Customer                                     │
+│  - Browse & buy products (public storefront)                         │
+│  - Track orders, manage wishlist/cart                                │
+│  - Chat with seller (Client) or support (Admin)                      │
+│  - Request returns/refunds                                           │
+└──────────────────────────────────────────────────────────────────────┘
 ```

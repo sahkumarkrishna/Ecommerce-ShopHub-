@@ -2,128 +2,116 @@ import { useEffect, useState, useCallback } from "react"
 import DataTable, { type Column } from "@/components/dashboard/DataTable"
 import StatCard from "@/components/dashboard/StatCard"
 import StatusBadge, { formatCurrency, formatDate } from "@/components/dashboard/StatusBadge"
-import { Card, CardContent } from "@/components/ui/card"
+import Modal from "@/components/dashboard/Modal"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { api } from "@/lib/api"
-import { CreditCard, TrendingUp, DollarSign, Clock } from "lucide-react"
+import { Eye, CreditCard, TrendingUp } from "lucide-react"
 
-interface CommissionDashboard {
-  totalEarnings?: number
-  pendingAmount?: number
-  approvedAmount?: number
-  paidAmount?: number
-  thisMonth?: number
-  totalOrders?: number
-  commissionRate?: number
+const INPUT = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+
+interface CommissionData {
+  id: number; commissionAmount: number; status: string; created_at: string
+  client?: { name: string; company_name?: string } | null
+  order?: { orderNumber: string; total?: number } | null
+  customer?: { name: string } | null
 }
 
-interface CommissionRecord {
-  id: number
-  orderNumber?: string
-  commissionAmount: number
-  status: string
-  rate: number
-  created_at: string
+interface CommissionStats {
+  overview: Array<{ status: string; count: number; totalAmount: number }>
+  monthly: Array<{ year: number; month: number; totalCommission: number; count: number }>
 }
-
-const FALLBACK_DASH: CommissionDashboard = {
-  totalEarnings: 42850,
-  pendingAmount: 18250,
-  approvedAmount: 12600,
-  paidAmount: 12000,
-  thisMonth: 8400,
-  totalOrders: 48,
-  commissionRate: 5,
-}
-
-const FALLBACK_HISTORY: CommissionRecord[] = [
-  { id: 1, orderNumber: "ORD-4001", commissionAmount: 250, status: "pending", rate: 5, created_at: "2026-07-23" },
-  { id: 2, orderNumber: "ORD-4000", commissionAmount: 750, status: "approved", rate: 5, created_at: "2026-07-22" },
-  { id: 3, orderNumber: "ORD-3999", commissionAmount: 425, status: "paid", rate: 5, created_at: "2026-07-21" },
-  { id: 4, orderNumber: "ORD-3998", commissionAmount: 150, status: "paid", rate: 5, created_at: "2026-07-20" },
-]
 
 export default function FSOCommissionsPage() {
-  const [dashboard, setDashboard] = useState<CommissionDashboard>(FALLBACK_DASH)
-  const [history, setHistory] = useState<CommissionRecord[]>([])
+  const [commissions, setCommissions] = useState<CommissionData[]>([])
+  const [stats, setStats] = useState<CommissionStats | null>(null)
   const [total, setTotal] = useState(0)
   const [totalPages, setTotalPages] = useState(1)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
-  useEffect(() => {
-    Promise.allSettled([
-      api.get<{ data: CommissionDashboard }>("/fso/commissions/dashboard"),
-      api.get<{ data: CommissionRecord[] }>("/fso/commissions/performance"),
-    ]).then(([dashRes]) => {
-      if (dashRes.status === "fulfilled") setDashboard(dashRes.value.data as any)
-    }).catch(() => {})
-  }, [])
+  const [statusFilter, setStatusFilter] = useState("")
+  const [viewCommission, setViewCommission] = useState<CommissionData | null>(null)
 
-  const fetchHistory = useCallback(async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await api.get<{ data: CommissionRecord[]; total: number; totalPages: number }>(`/fso/commissions/history?page=${page}&limit=20`)
-      setHistory(res.data as any)
-      setTotal(res.total)
-      setTotalPages(res.totalPages)
-    } catch {
-      setHistory(FALLBACK_HISTORY)
-      setTotal(4)
-      setTotalPages(1)
-    } finally {
-      setLoading(false)
-    }
-  }, [page])
+      const params = new URLSearchParams({ page: String(page), limit: "20" })
+      if (statusFilter) params.set("status", statusFilter)
+      const [commRes, statsRes] = await Promise.all([
+        api.get<{ data: CommissionData[]; total: number; totalPages: number }>(`/fso/commissions?${params.toString()}`),
+        api.get<{ data: CommissionStats }>("/fso/commissions/stats"),
+      ])
+      setCommissions(commRes.data as any); setTotal(commRes.total); setTotalPages(commRes.totalPages)
+      setStats(statsRes.data as any)
+    } catch { setCommissions([]); setTotal(0); setTotalPages(1) } finally { setLoading(false) }
+  }, [page, statusFilter])
 
-  useEffect(() => { fetchHistory() }, [fetchHistory])
+  useEffect(() => { fetchData() }, [fetchData])
 
-  const columns: Column<CommissionRecord>[] = [
-    { key: "orderNumber", label: "Order", render: (c) => <span className="font-medium">{c.orderNumber || `#${c.id}`}</span> },
-    { key: "rate", label: "Rate", render: (c) => <span className="text-sm">{c.rate}%</span> },
-    { key: "commissionAmount", label: "Commission", render: (c) => <span className="font-bold text-emerald-600">{formatCurrency(c.commissionAmount)}</span> },
+  const columns: Column<CommissionData>[] = [
+    { key: "order", label: "Order #", render: (c) => c.order?.orderNumber || "-" },
+    { key: "customer", label: "Customer", render: (c) => c.customer?.name || "-" },
+    { key: "client", label: "Client", render: (c) => c.client?.name || "-" },
+    { key: "commissionAmount", label: "Amount", render: (c) => <span className="font-semibold">{formatCurrency(c.commissionAmount)}</span> },
     { key: "status", label: "Status", render: (c) => <StatusBadge status={c.status} /> },
     { key: "created_at", label: "Date", render: (c) => formatDate(c.created_at) },
   ]
 
+  const maxMonthly = stats ? Math.max(...stats.monthly.map((m) => m.totalCommission), 1) : 1
+
   return (
-    <div className="space-y-4 sm:space-y-6">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Commissions</h1>
-        <p className="text-xs text-muted-foreground sm:text-sm">Track your earnings and commission history</p>
+    <div className="space-y-6">
+      <div><h1 className="text-2xl font-bold tracking-tight">Commissions</h1><p className="text-sm text-muted-foreground">Track your commission earnings</p></div>
+
+      {stats && (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {stats.overview.map((s) => (
+            <StatCard key={s.status} title={s.status.charAt(0).toUpperCase() + s.status.slice(1)} value={formatCurrency(s.totalAmount)} change={`${s.count} entries`} changeType={s.status === "pending" ? "negative" : s.status === "paid" ? "positive" : "neutral"} icon={CreditCard} iconBg={s.status === "pending" ? "bg-amber-100" : s.status === "paid" ? "bg-emerald-100" : "bg-blue-100"} />
+          ))}
+        </div>
+      )}
+
+      {stats && stats.monthly.length > 0 && (
+        <Card className="border-0 shadow-sm">
+          <CardHeader><CardTitle className="flex items-center gap-2"><TrendingUp className="size-4 text-primary" /> Monthly Commissions</CardTitle></CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {stats.monthly.map((m) => (
+                <div key={`${m.year}-${m.month}`} className="space-y-1">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="font-medium">{new Date(m.year, m.month - 1).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}</span>
+                    <span className="text-muted-foreground">{formatCurrency(m.totalCommission)} ({m.count})</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-gray-100"><div className="h-full rounded-full bg-primary" style={{ width: `${(m.totalCommission / maxMonthly) * 100}%` }} /></div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="space-y-3">
+        <select className={INPUT + " w-auto"} value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}>
+          <option value="">All Status</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="paid">Paid</option>
+          <option value="rejected">Rejected</option>
+        </select>
+        <DataTable columns={columns} data={commissions} total={total} totalPages={totalPages} currentPage={page} onPageChange={setPage} loading={loading}
+          actions={(c) => (<div className="flex items-center justify-end gap-1"><Button variant="ghost" size="icon" onClick={() => setViewCommission(c as unknown as CommissionData)}><Eye className="size-4" /></Button></div>)}
+        />
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <StatCard title="Total Earnings" value={formatCurrency(dashboard.totalEarnings || 0)} icon={DollarSign} iconBg="bg-emerald-100 text-emerald-600" />
-        <StatCard title="Pending" value={formatCurrency(dashboard.pendingAmount || 0)} icon={Clock} iconBg="bg-amber-100 text-amber-600" />
-        <StatCard title="Approved" value={formatCurrency(dashboard.approvedAmount || 0)} icon={CreditCard} iconBg="bg-blue-100 text-blue-600" />
-        <StatCard title="Paid Out" value={formatCurrency(dashboard.paidAmount || 0)} icon={TrendingUp} iconBg="bg-violet-100 text-violet-600" />
-      </div>
-
-      {/* Performance summary */}
-      <Card className="border-0 shadow-sm">
-        <CardContent className="p-4 sm:p-5">
-          <div className="grid grid-cols-3 gap-4">
-            <div className="text-center">
-              <p className="text-2xl font-bold">{dashboard.totalOrders || 0}</p>
-              <p className="text-xs text-muted-foreground">Total Orders</p>
-            </div>
-            <div className="text-center">
-              <p className="text-2xl font-bold">{dashboard.commissionRate || 5}%</p>
-              <p className="text-xs text-muted-foreground">Commission Rate</p>
-            </div>
-            <div className="text-center">
-              <p className="text-2xl font-bold">{formatCurrency(dashboard.thisMonth || 0)}</p>
-              <p className="text-xs text-muted-foreground">This Month</p>
-            </div>
+      <Modal open={!!viewCommission} onClose={() => setViewCommission(null)} title="Commission Details">
+        {viewCommission && (
+          <div className="space-y-3">
+            {[["Order #", viewCommission.order?.orderNumber || "-"], ["Customer", viewCommission.customer?.name || "-"], ["Client", viewCommission.client?.name || "-"], ["Amount", formatCurrency(viewCommission.commissionAmount)], ["Status", viewCommission.status], ["Date", formatDate(viewCommission.created_at)]].map(([l, v]) => (
+              <div key={l as string} className="flex items-center justify-between py-2 border-b border-gray-50"><span className="text-sm text-muted-foreground">{l}</span><span className="text-sm font-medium">{v}</span></div>
+            ))}
           </div>
-        </CardContent>
-      </Card>
-
-      {/* History table */}
-      <div>
-        <h2 className="mb-3 text-sm font-semibold text-gray-900">Commission History</h2>
-        <DataTable columns={columns} data={history} total={total} totalPages={totalPages} currentPage={page} onPageChange={setPage} loading={loading} />
-      </div>
+        )}
+      </Modal>
     </div>
   )
 }

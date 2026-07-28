@@ -90,10 +90,15 @@ export default function Login() {
 
     setLoading(true)
     try {
-      const routeMap: Record<string, string> = { customer: "customer", client: "client", fso: "field_sales_officer", super_admin: "super_admin" }
-      await login(email, password, role, rememberMe)
+      const routeMap: Record<string, string> = { client: "client", field_sales_officer: "field_sales_officer", super_admin: "super_admin", admin: "admin" }
+      const user = await login(email, password, role, rememberMe)
       toast("Login successful! Welcome back.", "success")
-      navigate(`/${routeMap[role] || "customer"}/dashboard`)
+      if (user.role === "customer") {
+        navigate("/")
+      } else {
+        const route = routeMap[user.role] || "customer"
+        navigate(`/${route}/dashboard`)
+      }
     } catch (err: unknown) {
       const apiErr = err as { message?: string }
       const msg = apiErr.message || "Login failed. Please try again."

@@ -36,7 +36,7 @@ exports.commissionActionValidation = [
 exports.sendNotificationValidation = [
   body('title').trim().notEmpty().withMessage('Title is required'),
   body('message').trim().notEmpty().withMessage('Message is required'),
-  body('recipient').optional().isMongoId().withMessage('Valid recipient ID required'),
+  body('recipient').optional().isInt({ min: 1 }).withMessage('Valid recipient ID required'),
   body('recipients').optional().isArray({ min: 1 }).withMessage('At least one recipient required'),
   body('type').optional().isIn([
     'order_placed', 'order_confirmed', 'order_shipped', 'order_delivered', 'order_cancelled',

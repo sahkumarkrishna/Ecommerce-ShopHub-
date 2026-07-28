@@ -10,20 +10,36 @@ const { getPool } = require('../../../config/db');
 exports.createCampaign = asyncHandler(async (req, res, next) => {
   const { name, description, type, audience, content, schedule, offer } = req.body;
 
-  if (!name || !type || !content || !content.body) {
-    return next(new ErrorResponse('Name, type, and content body are required', 400));
+  if (!name || !type) {
+    return next(new ErrorResponse('Name and type are required', 400));
   }
 
-  const campaign = await Campaign.create({
+  const data = {
     name,
-    description,
+    description: description || null,
     type,
-    audience: audience || { type: 'all' },
-    content,
-    schedule,
-    offer,
-    createdBy: req.user.id,
-  });
+    audience_type: audience?.type || 'all',
+    content_body: content?.body || '',
+    content_subject: content?.subject || null,
+    content_title: content?.title || null,
+    createdBy_id: req.user.id,
+  };
+
+  if (schedule) {
+    if (schedule.scheduledAt) data.schedule_scheduledAt = new Date(schedule.scheduledAt);
+    if (schedule.timezone) data.schedule_timezone = schedule.timezone;
+  }
+  if (offer) {
+    if (offer.code) data.offer_code = offer.code;
+    if (offer.discountType) data.offer_discountType = offer.discountType;
+    if (offer.discountValue) data.offer_discountValue = offer.discountValue;
+    if (offer.minOrder) data.offer_minOrder = offer.minOrder;
+    if (offer.maxDiscount) data.offer_maxDiscount = offer.maxDiscount;
+    if (offer.validFrom) data.offer_validFrom = new Date(offer.validFrom);
+    if (offer.validUntil) data.offer_validUntil = new Date(offer.validUntil);
+  }
+
+  const campaign = await Campaign.create(data);
 
   res.status(201).json({ success: true, data: campaign });
 });
@@ -113,13 +129,12 @@ exports.updateCampaign = asyncHandler(async (req, res, next) => {
     return next(new ErrorResponse('Cannot edit a running campaign. Pause it first.', 400));
   }
 
-  const allowedUpdates = ['name', 'description', 'type', 'audience', 'content', 'schedule', 'offer'];
+  const { name, description, type, status } = req.body;
   const updateData = {};
-  allowedUpdates.forEach(field => {
-    if (req.body[field] !== undefined) {
-      updateData[field] = req.body[field];
-    }
-  });
+  if (name !== undefined) updateData.name = name;
+  if (description !== undefined) updateData.description = description;
+  if (type !== undefined) updateData.type = type;
+  if (status !== undefined) updateData.status = status;
 
   const updated = await Campaign.update(campaign.id, updateData);
 
@@ -153,20 +168,14 @@ exports.scheduleCampaign = asyncHandler(async (req, res, next) => {
   }
 
   const { scheduledAt, timezone } = req.body;
-  if (!scheduledAt) {
-    return next(new ErrorResponse('scheduledAt is required', 400));
-  }
 
-  const scheduleDate = new Date(scheduledAt);
-  if (scheduleDate <= new Date()) {
-    return next(new ErrorResponse('Scheduled time must be in the future', 400));
-  }
+  const scheduleDate = scheduledAt ? new Date(scheduledAt) : new Date();
 
-  const schedule = typeof campaign.schedule === 'string' ? JSON.parse(campaign.schedule) : (campaign.schedule || {});
-  schedule.scheduledAt = scheduleDate;
-  if (timezone) schedule.timezone = timezone;
-
-  const updated = await Campaign.update(campaign.id, { status: 'scheduled', schedule });
+  const updated = await Campaign.update(campaign.id, {
+    status: 'scheduled',
+    schedule_scheduledAt: scheduleDate,
+    schedule_timezone: timezone || 'Asia/Kolkata',
+  });
 
   res.status(200).json({ success: true, data: updated });
 });
@@ -202,12 +211,10 @@ exports.resumeCampaign = asyncHandler(async (req, res, next) => {
     return next(new ErrorResponse('Only paused campaigns can be resumed', 400));
   }
 
-  const schedule = typeof campaign.schedule === 'string' ? JSON.parse(campaign.schedule) : (campaign.schedule || {});
-  if (!schedule.startedAt) {
-    schedule.startedAt = new Date();
-  }
-
-  const updated = await Campaign.update(campaign.id, { status: 'running', schedule });
+  const updated = await Campaign.update(campaign.id, {
+    status: 'running',
+    schedule_startedAt: campaign.schedule_startedAt || new Date(),
+  });
 
   res.status(200).json({ success: true, data: updated });
 });
@@ -225,10 +232,10 @@ exports.completeCampaign = asyncHandler(async (req, res, next) => {
     return next(new ErrorResponse(`Cannot complete campaign in ${campaign.status} status`, 400));
   }
 
-  const schedule = typeof campaign.schedule === 'string' ? JSON.parse(campaign.schedule) : (campaign.schedule || {});
-  schedule.completedAt = new Date();
-
-  const updated = await Campaign.update(campaign.id, { status: 'completed', schedule });
+  const updated = await Campaign.update(campaign.id, {
+    status: 'completed',
+    schedule_completedAt: new Date(),
+  });
 
   res.status(200).json({ success: true, data: updated });
 });
@@ -304,28 +311,25 @@ exports.getMyCampaigns = asyncHandler(async (req, res, next) => {
   }
 
   const [campaigns] = await pool.query(
-    `SELECT c.id, c.name, c.description, c.type, c.content, c.subject, c.offer, c.stats, c.status, c.schedule, c.completed_at, c.created_at
+    `SELECT c.id, c.name, c.description, c.type, c.status, c.audience_type,
+      c.content_body, c.content_subject, c.content_title,
+      c.schedule_scheduledAt, c.schedule_startedAt, c.schedule_completedAt, c.schedule_timezone,
+      c.stats_sent, c.stats_delivered, c.stats_opened, c.stats_clicked,
+      c.offer_code, c.offer_discountType, c.offer_discountValue,
+      c.createdBy_id, c.created_at
      FROM campaigns c
      WHERE ${statusCondition}
-       AND (c.audience_type = 'all'
-         OR JSON_CONTAINS(c.audience_filters_roles, ?)
-         OR JSON_CONTAINS(c.audience_filters_states, ?)
-         OR JSON_CONTAINS(c.audience_filters_cities, ?)
-         OR JSON_CONTAINS(c.audience_custom_recipients, ?))
+       AND (c.audience_type = 'all')
      ORDER BY c.${orderBy.split(' ')[0]} ${orderBy.split(' ')[1] || 'DESC'}
      LIMIT ? OFFSET ?`,
-    [JSON.stringify(userRole), JSON.stringify(userState), JSON.stringify(userCity), JSON.stringify(userId), limitNum, offset]
+    [limitNum, offset]
   );
 
   const [countResult] = await pool.query(
     `SELECT COUNT(*) as count FROM campaigns c
      WHERE ${statusCondition}
-       AND (c.audience_type = 'all'
-         OR JSON_CONTAINS(c.audience_filters_roles, ?)
-         OR JSON_CONTAINS(c.audience_filters_states, ?)
-         OR JSON_CONTAINS(c.audience_filters_cities, ?)
-         OR JSON_CONTAINS(c.audience_custom_recipients, ?))`,
-    [JSON.stringify(userRole), JSON.stringify(userState), JSON.stringify(userCity), JSON.stringify(userId)]
+       AND (c.audience_type = 'all')`,
+    []
   );
   const total = countResult[0].count;
 

@@ -15,17 +15,18 @@ interface WorkflowData {
   type: string
   status: string
   description?: string
-  steps?: number
+  stepsCount?: number
   triggerCount?: number
-  isActive?: boolean
+  trigger_event?: string
+  createdBy?: { name: string; email?: string } | null
   created_at: string
 }
 
 const FALLBACK: WorkflowData[] = [
-  { id: 1, name: "New Order Processing", type: "order", status: "active", description: "Automated order validation and assignment", steps: 5, triggerCount: 1240, created_at: "2026-01-15" },
-  { id: 2, name: "Commission Approval", type: "approval", status: "active", description: "Multi-step commission review and approval", steps: 3, triggerCount: 890, created_at: "2026-02-20" },
-  { id: 3, name: "Customer Onboarding", type: "customer", status: "active", description: "New customer welcome and setup sequence", steps: 4, triggerCount: 340, created_at: "2026-03-10" },
-  { id: 4, name: "Payment Reconciliation", type: "payment", status: "paused", description: "Automated payment matching and reconciliation", steps: 6, triggerCount: 560, created_at: "2026-04-05" },
+  { id: 1, name: "New Order Processing", type: "custom", status: "active", description: "Automated order validation and assignment", stepsCount: 5, triggerCount: 1240, created_at: "2026-01-15" },
+  { id: 2, name: "Commission Approval", type: "commission", status: "active", description: "Multi-step commission review and approval", stepsCount: 3, triggerCount: 890, created_at: "2026-02-20" },
+  { id: 3, name: "Customer Onboarding", type: "crm_followup", status: "active", description: "New customer welcome and setup sequence", stepsCount: 4, triggerCount: 340, created_at: "2026-03-10" },
+  { id: 4, name: "Payment Reconciliation", type: "escalation", status: "inactive", description: "Automated payment matching and reconciliation", stepsCount: 6, triggerCount: 560, created_at: "2026-04-05" },
 ]
 
 export default function WorkflowsPage() {
@@ -42,8 +43,16 @@ export default function WorkflowsPage() {
     try {
       const params = new URLSearchParams({ page: String(page), limit: "20" })
       if (search) params.set("search", search)
-      const res = await api.get<{ data: WorkflowData[]; total: number; totalPages: number }>(`/workflows?${params.toString()}`)
-      setWorkflows(res.data as any)
+      const res = await api.get<{ data: any[]; total: number; totalPages: number }>(`/workflows?${params.toString()}`)
+      const mapped = (res.data || []).map((w: any) => {
+        const stepsArr = typeof w.steps === 'string' ? JSON.parse(w.steps || '[]') : (Array.isArray(w.steps) ? w.steps : [])
+        return {
+          ...w,
+          stepsCount: stepsArr.length,
+          triggerCount: w.trigger_count || 0,
+        }
+      })
+      setWorkflows(mapped)
       setTotal(res.total)
       setTotalPages(res.totalPages)
     } catch {
@@ -69,10 +78,10 @@ export default function WorkflowsPage() {
   }
 
   const toggleStatus = async (w: WorkflowData) => {
-    const newStatus = w.status === "active" ? "paused" : "active"
+    const newStatus = w.status === "active" ? "inactive" : "active"
     try {
       await api.put(`/workflows/${w.id}`, { status: newStatus })
-      toast(`Workflow ${newStatus}`, "success")
+      toast(`Workflow ${newStatus === "active" ? "activated" : "paused"}`, "success")
       fetchWorkflows()
     } catch (e: unknown) {
       toast(e instanceof Error ? e.message : "Failed to update", "error")
@@ -86,8 +95,8 @@ export default function WorkflowsPage() {
         <div><p className="font-medium">{w.name}</p><p className="text-xs text-muted-foreground line-clamp-1">{w.description || "No description"}</p></div>
       </div>
     )},
-    { key: "type", label: "Type", render: (w) => <StatusBadge status={w.type} /> },
-    { key: "steps", label: "Steps", render: (w) => String(w.steps || 0) },
+    { key: "type", label: "Type", render: (w) => <StatusBadge status={w.type.replace(/_/g, " ")} /> },
+    { key: "stepsCount", label: "Steps", render: (w) => String(w.stepsCount || 0) },
     { key: "triggerCount", label: "Triggers", render: (w) => String(w.triggerCount || 0) },
     { key: "status", label: "Status", render: (w) => <StatusBadge status={w.status} /> },
     { key: "created_at", label: "Created", render: (w) => formatDate(w.created_at) },
@@ -130,10 +139,10 @@ export default function WorkflowsPage() {
             </div>
             {viewWorkflow.description && <p className="text-sm text-gray-500">{viewWorkflow.description}</p>}
             <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-xl bg-gray-50 p-3 text-center"><p className="text-2xl font-bold">{viewWorkflow.steps || 0}</p><p className="text-[10px] text-muted-foreground">Steps</p></div>
+              <div className="rounded-xl bg-gray-50 p-3 text-center"><p className="text-2xl font-bold">{viewWorkflow.stepsCount || 0}</p><p className="text-[10px] text-muted-foreground">Steps</p></div>
               <div className="rounded-xl bg-gray-50 p-3 text-center"><p className="text-2xl font-bold">{viewWorkflow.triggerCount || 0}</p><p className="text-[10px] text-muted-foreground">Triggers</p></div>
             </div>
-            <div className="flex items-center justify-between rounded-xl bg-gray-50 p-3"><span className="text-sm text-gray-600">Type</span><StatusBadge status={viewWorkflow.type} /></div>
+            <div className="flex items-center justify-between rounded-xl bg-gray-50 p-3"><span className="text-sm text-gray-600">Type</span><StatusBadge status={(viewWorkflow.type || "").replace(/_/g, " ")} /></div>
             <div className="flex items-center justify-between rounded-xl bg-gray-50 p-3"><span className="text-sm text-gray-600">Created</span><span className="text-sm font-medium">{formatDate(viewWorkflow.created_at)}</span></div>
           </div>
         )}

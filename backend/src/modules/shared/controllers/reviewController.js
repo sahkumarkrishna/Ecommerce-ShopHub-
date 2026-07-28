@@ -13,21 +13,34 @@ exports.getProductReviews = asyncHandler(async (req, res, next) => {
   const limitNum = parseInt(limit, 10);
   const skip = (pageNum - 1) * limitNum;
 
-  let orderBy = 'created_at DESC';
+  let orderBy = 'r.created_at DESC';
   if (sort) {
     if (sort.startsWith('-')) {
       const field = sort.substring(1);
-      orderBy = `${field === 'createdAt' ? 'created_at' : field} DESC`;
+      orderBy = `r.${field === 'createdAt' ? 'created_at' : field} DESC`;
     } else {
       const field = sort;
-      orderBy = `${field === 'createdAt' ? 'created_at' : field} ASC`;
+      orderBy = `r.${field === 'createdAt' ? 'created_at' : field} ASC`;
     }
   }
 
-  const [reviews, total, allProductReviews] = await Promise.all([
-    Review.find({ product_id: parseInt(req.params.productId), isApproved: true }, [], { orderBy, limit: limitNum, offset: skip }),
-    Review.countDocuments({ product_id: parseInt(req.params.productId), isApproved: true }),
-    Review.find({ product_id: parseInt(req.params.productId), isApproved: true }),
+  const productId = parseInt(req.params.productId);
+
+  const [reviews, totalRows, allProductReviews] = await Promise.all([
+    Review.pool.query(
+      `SELECT r.*, u.name AS userName, u.avatar AS userAvatar
+       FROM reviews r
+       LEFT JOIN users u ON r.user_id = u.id
+       WHERE r.product_id = ? AND r.isApproved = TRUE
+       ORDER BY ${orderBy}
+       LIMIT ? OFFSET ?`,
+      [productId, limitNum, skip]
+    ).then(([rows]) => rows),
+    Review.countDocuments({ product_id: productId, isApproved: true }),
+    Review.pool.query(
+      `SELECT r.*, u.name AS userName FROM reviews r LEFT JOIN users u ON r.user_id = u.id WHERE r.product_id = ? AND r.isApproved = TRUE`,
+      [productId]
+    ).then(([rows]) => rows),
   ]);
 
   const distribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
@@ -42,16 +55,14 @@ exports.getProductReviews = asyncHandler(async (req, res, next) => {
   res.status(200).json({
     success: true,
     count: reviews.length,
-    total,
-    totalPages: Math.ceil(total / limitNum),
+    total: typeof totalRows === 'object' && totalRows.length !== undefined ? (totalRows[0]?.total || totalRows) : totalRows,
+    totalPages: Math.ceil((typeof totalRows === 'object' && totalRows.length !== undefined ? (totalRows[0]?.total || 0) : totalRows) / limitNum),
     currentPage: pageNum,
-    data: {
-      reviews,
-      stats: {
-        averageRating: averageRating || 0,
-        totalReviews: totalReviews || 0,
-        distribution,
-      },
+    data: reviews,
+    stats: {
+      averageRating: Math.round(averageRating * 10) / 10 || 0,
+      totalReviews: totalReviews || 0,
+      distribution,
     },
   });
 });

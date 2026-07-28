@@ -207,6 +207,27 @@ exports.updateOrderStatus = asyncHandler(async (req, res, next) => {
 
   await Order.updateStatus(order.id, status);
 
+  const paymentStatusMap = {
+    pending: 'pending',
+    confirmed: 'partial',
+    processing: 'partial',
+    packed: 'partial',
+    shipped: 'paid',
+    out_for_delivery: 'paid',
+    delivered: 'paid',
+    completed: 'paid',
+    cancelled: 'refunded',
+    returned: 'refunded',
+    refunded: 'refunded',
+  };
+  const newPaymentStatus = paymentStatusMap[status];
+  if (newPaymentStatus && order.paymentStatus !== newPaymentStatus && order.paymentStatus !== 'refunded') {
+    const pool = getPool();
+    await pool.query('UPDATE orders SET paymentStatus = ?, updated_at = NOW() WHERE id = ?', [newPaymentStatus, order.id]);
+    const paymentStatusToPayment = { pending: 'pending', partial: 'pending', paid: 'completed', refunded: 'refunded' };
+    await pool.query('UPDATE payments SET status = ?, updated_at = NOW() WHERE order_id = ?', [paymentStatusToPayment[newPaymentStatus] || newPaymentStatus, order.id]).catch(() => {});
+  }
+
   const updateData = {};
   if (trackingNumber) updateData.trackingNumber = trackingNumber;
   if (trackingUrl) updateData.trackingUrl = trackingUrl;
@@ -268,13 +289,13 @@ exports.getOrderStats = asyncHandler(async (req, res, next) => {
       COUNT(*) as totalOrders,
       COALESCE(SUM(total), 0) as totalRevenue,
       COALESCE(AVG(total), 0) as avgOrderValue,
-      SUM(CASE WHEN status IN ('draft', 'pending') THEN 1 ELSE 0 END) as pendingOrders,
-      SUM(CASE WHEN status IN ('confirmed', 'processing', 'packed') THEN 1 ELSE 0 END) as confirmedOrders,
-      SUM(CASE WHEN status IN ('shipped', 'out_for_delivery') THEN 1 ELSE 0 END) as shippedOrders,
-      SUM(CASE WHEN status IN ('delivered', 'completed') THEN 1 ELSE 0 END) as deliveredOrders,
-      SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) as cancelledOrders,
-      SUM(CASE WHEN paymentStatus = 'paid' THEN 1 ELSE 0 END) as paidOrders,
-      SUM(CASE WHEN paymentStatus IN ('pending', 'partial') THEN 1 ELSE 0 END) as pendingPaymentOrders
+      COALESCE(SUM(CASE WHEN status IN ('draft', 'pending') THEN 1 ELSE 0 END), 0) as pendingOrders,
+      COALESCE(SUM(CASE WHEN status IN ('confirmed', 'processing', 'packed') THEN 1 ELSE 0 END), 0) as confirmedOrders,
+      COALESCE(SUM(CASE WHEN status IN ('shipped', 'out_for_delivery') THEN 1 ELSE 0 END), 0) as shippedOrders,
+      COALESCE(SUM(CASE WHEN status IN ('delivered', 'completed') THEN 1 ELSE 0 END), 0) as deliveredOrders,
+      COALESCE(SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END), 0) as cancelledOrders,
+      COALESCE(SUM(CASE WHEN paymentStatus = 'paid' THEN 1 ELSE 0 END), 0) as paidOrders,
+      COALESCE(SUM(CASE WHEN paymentStatus IN ('pending', 'partial') THEN 1 ELSE 0 END), 0) as pendingPaymentOrders
     FROM orders WHERE ${whereClause}
   `, params);
 
@@ -291,11 +312,13 @@ exports.getOrderStats = asyncHandler(async (req, res, next) => {
     ORDER BY year ASC, month ASC LIMIT 12
   `, params);
 
+  const topCustomerConditions = conditions.map(c => c.replace('client_id = ?', 'o.client_id = ?'));
+  const topCustomerWhere = topCustomerConditions.join(' AND ');
   const [topCustomers] = await pool.query(`
     SELECT o.customer_id as _id, COUNT(*) as orderCount, SUM(o.total) as totalSpent,
            c.name, c.phone, c.companyName
     FROM orders o LEFT JOIN customers c ON o.customer_id = c.id
-    WHERE ${whereClause}
+    WHERE ${topCustomerWhere}
     GROUP BY o.customer_id, c.name, c.phone, c.companyName
     ORDER BY totalSpent DESC LIMIT 10
   `, params);
